@@ -13,6 +13,6 @@
  * @return int
  *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
  */
-int run_dropout_unit_tests();
+int run_dropout_unit_tests(void);
 
 #endif // DROPOUT_UNIT_TESTS_H

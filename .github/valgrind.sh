@@ -57,7 +57,7 @@ if [ $? -ne 0 ]; then
 fi
 
 # Compile the test app for the portable target, without the sanitizers.
-gcc -O3 -march="$TARGET" -ffp-contract=off -g -fpic -Wall -Werror -pedantic-errors $FAMILY_WARNING_FLAGS -o "$BASE_BUILD_PATH/$BASE_NAME.app" $files_to_compile;
+gcc -O3 -march="$TARGET" -ffp-contract=off -g -fpic -Wall -Werror -std=c11 -pedantic-errors $FAMILY_WARNING_FLAGS -o "$BASE_BUILD_PATH/$BASE_NAME.app" $files_to_compile;
 if [ $? -ne 0 ]; then
   echo "Compile Failed!";
   exit 1;
