@@ -109,7 +109,7 @@ build_app() {
   cd "$build_path" || exit;
 
   # Compile the given files.
-  gcc -O3 -march="$MARCH" -ffp-contract=off -g -fpic -save-temps -Wall -Werror -pedantic-errors $FAMILY_WARNING_FLAGS -o "$app_name" $files_to_compile $dependencies;
+  gcc -O3 -march="$MARCH" -ffp-contract=off -g -fpic -save-temps -Wall -Werror -std=c11 -pedantic-errors $FAMILY_WARNING_FLAGS -o "$app_name" $files_to_compile $dependencies;
   if [ $? -ne 0 ]; then
     echo "Compile Failed!";
     exit 1;
@@ -162,7 +162,7 @@ create_libraries() {
   cd "$build_path" || exit;
 
   # Build the objects for the library.
-  gcc -O3 -shared -march="$MARCH" -ffp-contract=off -g -fpic -save-temps -Wall -Werror -pedantic-errors $FAMILY_WARNING_FLAGS $files_to_compile $dependencies;
+  gcc -O3 -shared -march="$MARCH" -ffp-contract=off -g -fpic -save-temps -Wall -Werror -std=c11 -pedantic-errors $FAMILY_WARNING_FLAGS $files_to_compile $dependencies;
   if [ $? -ne 0 ]; then
     echo "Compile Failed!";
     exit 1;
