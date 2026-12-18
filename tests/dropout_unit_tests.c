@@ -52,7 +52,7 @@ static double dropout_sum_objective(struct dropout *dropout, const double *input
  * @return int
  *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
  */
-static int check_dropout_create_validation() {
+static int check_dropout_create_validation(void) {
   int failures = 0;
 
   // Invalid dimensions and rates give no dropout.
@@ -112,7 +112,7 @@ static int check_dropout_create_validation() {
  * @return int
  *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
  */
-static int check_dropout_forward_known_answer() {
+static int check_dropout_forward_known_answer(void) {
   // A 4-feature dropout at rate 0.5; the stub returns this fixed sequence.
   // Hand-computed: an element is kept when its draw is at or above 0.5, and
   // the kept elements carry 1 / (1 - 0.5) = 2:
@@ -157,7 +157,7 @@ static int check_dropout_forward_known_answer() {
  * @return int
  *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
  */
-static int check_dropout_identity() {
+static int check_dropout_identity(void) {
   int failures = 0;
 
   // At eval, the training forward is the identity and draws nothing.
@@ -212,7 +212,7 @@ static int check_dropout_identity() {
  * @return int
  *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
  */
-static int check_dropout_backward_known_answer() {
+static int check_dropout_backward_known_answer(void) {
   // The same hand-computed forward as the known-answer test: mask
   // (0, 1, 1, 0) at rate 0.5, so the training backward scales by 2 through
   // the mask: d_output (1, 1, 1, 1) -> d_input (0, 2, 2, 0). At eval the
@@ -264,7 +264,7 @@ static int check_dropout_backward_known_answer() {
  * @return int
  *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
  */
-static int check_dropout_finite_difference() {
+static int check_dropout_finite_difference(void) {
   // The dropout off: rate 0, the forward is the identity and the objective
   // sums the inputs.
   struct dropout *dropout = dropout_create(3, 0.0);
@@ -310,7 +310,7 @@ static int check_dropout_finite_difference() {
  * @return int
  *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
  */
-static int check_dropout_determinism() {
+static int check_dropout_determinism(void) {
   // Two generators holding the same sequence.
   const double sequence[] = {0.2, 0.4, 0.6, 0.8};
   struct unit_test_generator first_generator;
@@ -416,7 +416,7 @@ static int dropout_functions_reject_null_arguments(struct dropout *dropout) {
  * @return int
  *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
  */
-static int check_dropout_argument_validation() {
+static int check_dropout_argument_validation(void) {
   int failures = 0;
 
   // A real dropout refuses a NULL argument where one is needed.
@@ -452,7 +452,7 @@ static int check_dropout_argument_validation() {
 /**
  * {@inheritdoc}
  */
-int run_dropout_unit_tests() {
+int run_dropout_unit_tests(void) {
   // Show friendly message.
   printf("------------------- dropout -------------------\n");
 
