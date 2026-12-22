@@ -6,17 +6,23 @@
 #include "unit_test_generators.h"
 #include "dropout_unit_tests.h"
 
-// The tolerance of the checks on the hand-computed known answers, and the
-// looser tolerance of the finite-difference check, whose central differences
-// carry a truncation error.
+/**
+ * The tolerance of the checks on the hand-computed known answers, and the
+ * looser tolerance of the finite-difference check, whose central differences
+ * carry a truncation error.
+ */
 #define DROPOUT_TEST_TOLERANCE_KNOWN 1e-13
 #define DROPOUT_TEST_TOLERANCE_FD 1e-6
 
-// The central-difference step of the finite-difference gradient check.
+/**
+ * The central-difference step of the finite-difference gradient check.
+ */
 #define DROPOUT_TEST_FD_STEP 1e-6
 
-// The largest output the finite-difference helper buffers; the checks stay
-// far below it.
+/**
+ * The largest output the finite-difference helper buffers; the checks stay
+ * far below it.
+ */
 #define DROPOUT_TEST_MAX_OUTPUT 16
 
 /**
