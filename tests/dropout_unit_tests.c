@@ -449,9 +449,7 @@ static int check_dropout_argument_validation(void) {
   return EXIT_SUCCESS;
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 int run_dropout_unit_tests(void) {
   // Show friendly message.
   printf("------------------- dropout -------------------\n");
