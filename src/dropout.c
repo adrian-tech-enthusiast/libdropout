@@ -3,20 +3,18 @@
 #include <stdint.h>
 #include "../include/dropout.h"
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 struct dropout *dropout_create(int features, double rate) {
   // The rate must be in [0, 1): a rate of 1 would divide by 1 - rate = 0.
   // The conjunction also rejects NaN, which fails both comparisons.
   int rate_is_valid = (rate >= 0.0) && (rate < 1.0);
-  if (features <= 0 || !rate_is_valid) {
+  if (features <= 0 || rate_is_valid == 0) {
     fprintf(stderr, "Error: dropout needs positive features and a rate in [0, 1), got features %d and rate %f.\n", features, rate);
     return NULL;
   }
 
   // Allocate the dropout object.
-  struct dropout *dropout = (struct dropout *)malloc(sizeof(struct dropout));
+  struct dropout *dropout = malloc(sizeof(struct dropout));
   if (dropout == NULL) {
     fprintf(stderr, "Error: could not allocate the dropout.\n");
     return NULL;
@@ -31,7 +29,7 @@ struct dropout *dropout_create(int features, double rate) {
   }
 
   // Allocate the mask.
-  dropout->mask = (double *)malloc(mask_count * sizeof(double));
+  dropout->mask = malloc(mask_count * sizeof(double));
   if (dropout->mask == NULL) {
     fprintf(stderr, "Error: could not allocate the dropout's mask.\n");
     free(dropout);
@@ -51,9 +49,7 @@ struct dropout *dropout_create(int features, double rate) {
   return dropout;
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 void dropout_destroy(struct dropout *dropout) {
   // Nothing to free for a NULL pointer.
   if (dropout == NULL) {
@@ -66,9 +62,7 @@ void dropout_destroy(struct dropout *dropout) {
   free(dropout);
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 int dropout_forward(struct dropout *dropout, const double *input, double *output, int is_training, double (*uniform)(void *state), void *state) {
   // Validate the pointers.
   if (dropout == NULL || input == NULL || output == NULL) {
@@ -111,9 +105,7 @@ int dropout_forward(struct dropout *dropout, const double *input, double *output
   return 0;
 }
 
-/**
- * {@inheritdoc}
- */
+/** {@inheritdoc} */
 int dropout_backward(struct dropout *dropout, const double *d_output, double *d_input, int is_training) {
   // Validate the pointers.
   if (dropout == NULL || d_output == NULL || d_input == NULL) {

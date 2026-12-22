@@ -1,89 +1,55 @@
-## LibDropout: A Small C Library for Training-Time Dropout.
+# libdropout
 
-`LibDropout` gives a training loop its dropout layer: at each training step it drops a random part of a layer's values and rescales the rest, so the network doesn't rely on any single value (Srivastava et al., 2014). The mask is drawn from the caller's uniform source, one draw per feature, so runs repeat: the same seed gives the same outputs. The forward caches the mask, and the backward applies the same mask to the gradient.
+A C library with the dropout layer of neural networks: each training step drops a random part of the
+values and scales up the rest, so the network relies on no single value (Srivastava et al., 2014).
 
-### Key Features
+## Features
 
-- **Inverted dropout**: during training, each element is kept with probability 1 - rate, and the kept elements carry 1 / (1 - rate), so the expected value of every element stays the same.
-- **The caller's random source**: the mask is drawn from a `double (*uniform)(void *state)` the caller supplies, so runs repeat: the same seed gives the same outputs. The library never calls `rand()` and holds no global state.
-- **Forward and backward**: `dropout_forward` caches the mask of the latest forward, and `dropout_backward` applies the same mask to the gradient; at eval, or at rate 0, both are the identity and draw nothing.
-- **No allocation in the steps**: the mask is allocated once at create time, so a training step allocates nothing.
+- **Inverted dropout:** in training, each value is kept with probability 1 - rate and scaled by 1 /
+  (1 - rate), so its expected value stays the same.
+- **Your own random numbers:** the mask is drawn from a function you pass, one draw for each value.
+  The same seed gives the same output, and the library holds no global state.
+- **Forward and backward:** `dropout_backward()` applies the mask of the last forward pass to the
+  gradient. Outside training, or at rate 0, both copy their input and draw nothing.
+- **No allocation in a step:** the mask is allocated once, with the layer.
 
-### Prerequisites
+## Requirements
 
-Ensure you have a C compiler installed on your system, such as `gcc` or `clang`.
+You need a C compiler, such as `gcc` or `clang`.
 
-### Installation
+## Installation
 
-To make sure you obtain the most updated stable version of the
-[shared library](https://en.wikipedia.org/wiki/Library_(computing)#Shared_libraries)
-(a .so in Unix/Linux), download it from its
-[official GitHub repository](https://github.com/adrian-tech-enthusiast/libdropout).
+The newest version is on the
+[releases page](https://github.com/adrian-tech-enthusiast/libdropout/releases). These commands
+install version 1.0.0 with the [GitHub CLI](https://cli.github.com), because the repository is
+private:
 
-First, confirm the latest version available in its
-[releases page](https://github.com/adrian-tech-enthusiast/libdropout/releases). At
-the time of this writing, the most current stable version is `1.0.0`, the first
-release.
+1. Download the library and its header:
 
-1. The following command will download the `1.0.0` release and save the shared
-   library file at /usr/local/lib/libdropout.so, which will make this library
-   globally accessible to clients:
+   ```bash
+   VERSION=v1.0.0
+   gh release download $VERSION -R adrian-tech-enthusiast/libdropout -p libdropout.so
+   gh api -H "Accept: application/vnd.github.raw" "repos/adrian-tech-enthusiast/libdropout/contents/include/dropout.h?ref=$VERSION" > dropout.h
+   sudo cp libdropout.so /usr/local/lib/
+   sudo cp dropout.h /usr/local/include/
+   ```
 
-    ```bash
-    sudo curl -L "https://github.com/adrian-tech-enthusiast/libdropout/releases/download/v1.0.0/libdropout.so" -o /usr/local/lib/libdropout.so
-    ```
+2. Tell the system where it is. The second command prints the path when it is found:
 
-2. Next, we need to tell the loader it is available for use, so let us update
-   the cache, invoking the `ldconfig` utility, which configures the system's
-   dynamic loader. This configuration ensures that the loader will find the
-   newly published library:
+   ```bash
+   sudo ldconfig
+   ldconfig -p | grep libdropout.so
+   ```
 
-    ```bash
-    sudo ldconfig;
-    ```
+To put the library into your program instead, link `libdropout.a` from the same release. To build
+both yourself, clone the repository and run `.github/build.sh install`, which writes to
+`/usr/local`, or to the folder in `PREFIX`.
 
-   That should create a link to our shared library and update the cache so it
-   is available for immediate use. To verify you can run:
+## Usage
 
-    ```bash
-    ldconfig -p | grep dropout
-    ```
+### Example
 
-3. Copy the library header file (`dropout.h`) to where it can be included in one
-   of the C compiler's search paths. Typical locations are `/usr/include` and
-   `/usr/local/include`:
-
-    ```bash
-    sudo curl -L "https://raw.githubusercontent.com/adrian-tech-enthusiast/libdropout/v1.0.0/include/dropout.h" -o /usr/local/include/dropout.h;
-    ```
-
-   This allows the library header file to be included in your C project as
-   follows:
-
-    ```c
-    #include <dropout.h> /* LibDropout functions */
-    ```
-
-   Without this `#include`, the compiler would complain about missing
-   declarations for the functions LibDropout provides.
-
-4. Finally, in order to compile your code with the library, add the link flag
-   to the library during the compilation of your C project:
-
-    ```bash
-    gcc -o my_program my_program.c -ldropout
-    ```
-
-The release also attaches the static library `libdropout.a`, built for the same
-portable CPU target; link it directly if you prefer static linking:
-
-```bash
-gcc -o my_program my_program.c libdropout.a
-```
-
-### Example Usage
-
-##### A Training Step, Its Backward, and an Eval Pass
+It runs a training step, its backward pass, and a pass outside training:
 
 ```c
 #include <dropout.h>
@@ -103,10 +69,9 @@ struct example_state {
   uint64_t state;
 };
 
-// One draw from the generator: advance the state and return the next value in
-// [0, 1); the same seed always gives the same sequence.
-double example_uniform(void *state) {
-  struct example_state *example = (struct example_state *)state;
+/** Give the next number in [0, 1); the same seed gives the same numbers. */
+static double example_uniform(void *state) {
+  struct example_state *example = state;
   example->state = example->state * EXAMPLE_MULTIPLIER + EXAMPLE_INCREMENT;
   uint64_t top_bits = example->state >> EXAMPLE_SHIFT;
   double uniform = (double)top_bits * 0x1.0p-53;
@@ -162,56 +127,52 @@ int main(void) {
 }
 ```
 
-##### Compiling the Code
+It prints:
 
-To compile your program, you might use a command like this, depending on your
-setup:
+```text
+training output: 2.0 0.0 0.0 8.0
+training backward: 2.0 0.0 0.0 2.0
+eval output: 1.0 2.0 3.0 4.0
+```
+
+### Compiling
+
+Save an example as `my_program.c`, and link it with the library:
 
 ```bash
 gcc -o my_program my_program.c -ldropout
 ```
 
-Replace `my_program.c` with the name of your source file. Make sure that
-libdropout is correctly linked (see Installation).
+## API
 
-### API
+Each function is described in [`include/dropout.h`](include/dropout.h).
 
-| Function | Description |
+| Function | What it does |
 |---|---|
 | `struct dropout *dropout_create(int features, double rate)` | Creates a dropout over `features` features at the drop probability `rate`, in [0, 1); NULL on failure. |
 | `void dropout_destroy(struct dropout *dropout)` | Frees a dropout; NULL does nothing. |
 | `int dropout_forward(struct dropout *dropout, const double *input, double *output, int is_training, double (*uniform)(void *state), void *state)` | The forward pass: during training, at a nonzero rate, it draws one value per feature from the caller's generator, keeps each element whose draw is at or above the rate, rescales the kept elements by 1 / (1 - rate), and caches the mask; at eval, or at rate 0, it copies the input and draws nothing, so the generator may be NULL then. Returns 0 on success, 1 on error. |
 | `int dropout_backward(struct dropout *dropout, const double *d_output, double *d_input, int is_training)` | The backward pass: applies the mask the latest forward cached, with the same scaling, to the gradient; at eval, or at rate 0, it copies `d_output`. It must follow the forward with the same `is_training`. Returns 0 on success, 1 on error. |
 
-The dropout's state is public: `struct dropout` holds `int features`,
-`double rate` and `double *mask`, the kept-or-dropped mask of the latest
-forward, one value per feature. The mask is allocated at create time and
-overwritten by each training forward, so a training step allocates nothing.
+The dropout's state is public: `struct dropout` holds `int features`, `double rate` and
+`double *mask`, the kept-or-dropped mask of the latest forward, one value per feature. The mask is
+allocated at create time and overwritten by each training forward, so a training step allocates
+nothing.
 
-### References
+## References
 
-- Nitish Srivastava, Geoffrey Hinton, Alex Krizhevsky, Ilya Sutskever and Ruslan
-  Salakhutdinov, "Dropout: A Simple Way to Prevent Neural Networks from
-  Overfitting" (2014).
+- Nitish Srivastava, Geoffrey Hinton, Alex Krizhevsky, Ilya Sutskever and Ruslan Salakhutdinov,
+  "Dropout: A Simple Way to Prevent Neural Networks from Overfitting" (2014).
   <https://jmlr.org/papers/v15/srivastava14a.html>
 - Ashish Vaswani et al., "Attention Is All You Need" (2017), section 3.5.
   <https://arxiv.org/abs/1706.03762>
 
-### Contributions
+## License
 
-Contributions are what make the open-source community such an amazing place to learn, inspire, and create. Any
-contributions you make are greatly appreciated.
+All rights are reserved: nobody may use, copy, change, merge, publish or distribute this library, or
+a part of it, without a separate written agreement with the copyright holder. See
+[LICENSE](LICENSE).
 
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+## Contact
 
-### License
-
-This library is proprietary. All rights reserved. See the LICENSE file for details.
-
-### Contact
-
-Mr. Adrián Morelos - adrian.tech.enthusiast@gmail.com
+Mr. Adrián Morelos, <adrian.tech.enthusiast@gmail.com>
