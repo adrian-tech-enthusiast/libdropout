@@ -1,0 +1,15 @@
+# The lines and branches that no test runs; c-library-ci's README explains the check.
+# <file> | <function> | <the line's text> | <the reason>
+src/dropout.c | dropout_create | if (dropout == NULL) { | no test yet
+src/dropout.c | dropout_create | fprintf(stderr, "Error: could not allocate the dropout.\n"); | no test yet
+src/dropout.c | dropout_create | return NULL; | no test yet
+src/dropout.c | dropout_create | if (mask_count > SIZE_MAX / sizeof(double)) { | no test yet
+src/dropout.c | dropout_create | fprintf(stderr, "Error: the dropout would need more memory than addressable.\n"); | no test yet
+src/dropout.c | dropout_create | free(dropout); | no test yet
+src/dropout.c | dropout_create | return NULL; | no test yet
+src/dropout.c | dropout_create | if (dropout->mask == NULL) { | no test yet
+src/dropout.c | dropout_create | fprintf(stderr, "Error: could not allocate the dropout's mask.\n"); | no test yet
+src/dropout.c | dropout_create | free(dropout); | no test yet
+src/dropout.c | dropout_create | return NULL; | no test yet
+src/dropout.c | dropout_forward | if (dropout == NULL || input == NULL || output == NULL) { | no test yet
+src/dropout.c | dropout_backward | if (dropout == NULL || d_output == NULL || d_input == NULL) { | no test yet

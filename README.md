@@ -1,5 +1,9 @@
 # libdropout
 
+| **Language** | **Coverage** |
+|---|---|
+| ![C11](.github/language.svg) | [![coverage](.github/coverage.svg)](https://github.com/adrian-tech-enthusiast/libdropout/actions/workflows/unit-tests.yml) |
+
 A C library with the dropout layer of neural networks: each training step drops a random part of the
 values and scales up the rest, so the network relies on no single value (Srivastava et al., 2014).
 
