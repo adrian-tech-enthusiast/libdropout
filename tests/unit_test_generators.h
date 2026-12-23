@@ -50,7 +50,7 @@ void unit_test_generator_init(struct unit_test_generator *generator, const doubl
  *
  * It returns values[draw_count % value_count] and counts the draw, so the
  * sequence wraps around when it runs out. It is the function the tests pass
- * to the library's init functions in place of a real generator.
+ * to dropout_forward() in place of a real generator.
  *
  * @param void *state
  *   The generator itself, cast to void*.

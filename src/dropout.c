@@ -1,7 +1,15 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdint.h>
+#include <float.h>
+#include <limits.h>
+#include <stddef.h>
+#include <allocator.h>
 #include "../include/dropout.h"
+
+/**
+ * What the library assumes about the machine. A compiler that has it otherwise
+ * stops here with the message.
+ */
+_Static_assert(INT_MAX == 2147483647, "libdropout needs an int of 32 bits: it counts the features");
+_Static_assert(DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "libdropout needs the usual double of 64 bits (IEEE 754): its results depend on how that rounds");
 
 /** {@inheritdoc} */
 struct dropout *dropout_create(int features, double rate) {
@@ -9,30 +17,20 @@ struct dropout *dropout_create(int features, double rate) {
   // The conjunction also rejects NaN, which fails both comparisons.
   int rate_is_valid = (rate >= 0.0) && (rate < 1.0);
   if (features <= 0 || rate_is_valid == 0) {
-    fprintf(stderr, "Error: dropout needs positive features and a rate in [0, 1), got features %d and rate %f.\n", features, rate);
     return NULL;
   }
 
   // Allocate the dropout object.
-  struct dropout *dropout = malloc(sizeof(struct dropout));
+  struct dropout *dropout = allocator_allocate(1, sizeof(*dropout));
   if (dropout == NULL) {
-    fprintf(stderr, "Error: could not allocate the dropout.\n");
     return NULL;
   }
 
-  // The number of mask values, checked against the allocation size limit.
+  // Allocate the mask. The allocator refuses a size that no size_t can hold.
   size_t mask_count = (size_t)features;
-  if (mask_count > SIZE_MAX / sizeof(double)) {
-    fprintf(stderr, "Error: the dropout would need more memory than addressable.\n");
-    free(dropout);
-    return NULL;
-  }
-
-  // Allocate the mask.
-  dropout->mask = malloc(mask_count * sizeof(double));
+  dropout->mask = allocator_allocate(mask_count, sizeof(double));
   if (dropout->mask == NULL) {
-    fprintf(stderr, "Error: could not allocate the dropout's mask.\n");
-    free(dropout);
+    allocator_free(dropout);
     return NULL;
   }
 
@@ -57,16 +55,15 @@ void dropout_destroy(struct dropout *dropout) {
   }
 
   // Free the children first, then the struct itself.
-  free(dropout->mask);
+  allocator_free(dropout->mask);
   dropout->mask = NULL;
-  free(dropout);
+  allocator_free(dropout);
 }
 
 /** {@inheritdoc} */
 int dropout_forward(struct dropout *dropout, const double *input, double *output, int is_training, double (*uniform)(void *state), void *state) {
   // Validate the pointers.
   if (dropout == NULL || input == NULL || output == NULL) {
-    fprintf(stderr, "Error: a pointer is NULL in dropout_forward().\n");
     return 1;
   }
 
@@ -80,7 +77,6 @@ int dropout_forward(struct dropout *dropout, const double *input, double *output
 
   // Training with a nonzero rate needs the caller's generator.
   if (uniform == NULL) {
-    fprintf(stderr, "Error: generator pointer is NULL in dropout_forward().\n");
     return 1;
   }
 
@@ -106,10 +102,9 @@ int dropout_forward(struct dropout *dropout, const double *input, double *output
 }
 
 /** {@inheritdoc} */
-int dropout_backward(struct dropout *dropout, const double *d_output, double *d_input, int is_training) {
+int dropout_backward(const struct dropout *dropout, const double *d_output, double *d_input, int is_training) {
   // Validate the pointers.
   if (dropout == NULL || d_output == NULL || d_input == NULL) {
-    fprintf(stderr, "Error: a pointer is NULL in dropout_backward().\n");
     return 1;
   }
 
