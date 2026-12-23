@@ -19,7 +19,11 @@ values and scales up the rest, so the network relies on no single value (Srivast
 
 ## Requirements
 
-You need a C compiler, such as `gcc` or `clang`.
+You need a C compiler, such as `gcc` or `clang`. This library comes first:
+
+| Library | Version | What it does here |
+|---|---|---|
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v1.0.0) or later | gives the memory, and lets your program replace where it comes from |
 
 ## Installation
 
@@ -45,9 +49,9 @@ private:
    ldconfig -p | grep libdropout.so
    ```
 
-To put the library into your program instead, link `libdropout.a` from the same release. To build
-both yourself, clone the repository and run `.github/build.sh install`, which writes to
-`/usr/local`, or to the folder in `PREFIX`.
+To put the library into your program instead, link `libdropout.a` from the same release, and
+`liballocator.a` after it. To build both yourself, clone the repository and run
+`.github/build.sh install`, which writes to `/usr/local`, or to the folder in `PREFIX`.
 
 ## Usage
 
@@ -141,10 +145,10 @@ eval output: 1.0 2.0 3.0 4.0
 
 ### Compiling
 
-Save an example as `my_program.c`, and link it with the library:
+Save an example as `my_program.c`, and link it with both libraries:
 
 ```bash
-gcc -o my_program my_program.c -ldropout
+gcc -o my_program my_program.c -ldropout -lallocator
 ```
 
 ## API
@@ -153,10 +157,10 @@ Each function is described in [`include/dropout.h`](include/dropout.h).
 
 | Function | What it does |
 |---|---|
-| `struct dropout *dropout_create(int features, double rate)` | Creates a dropout over `features` features at the drop probability `rate`, in [0, 1); NULL on failure. |
+| `struct dropout *dropout_create(int features, double rate)` | Creates a dropout over `features` features at the drop probability `rate`, in [0, 1); NULL for fewer than one feature, for a rate outside [0, 1), or when the memory is missing. |
 | `void dropout_destroy(struct dropout *dropout)` | Frees a dropout; NULL does nothing. |
-| `int dropout_forward(struct dropout *dropout, const double *input, double *output, int is_training, double (*uniform)(void *state), void *state)` | The forward pass: during training, at a nonzero rate, it draws one value per feature from the caller's generator, keeps each element whose draw is at or above the rate, rescales the kept elements by 1 / (1 - rate), and caches the mask; at eval, or at rate 0, it copies the input and draws nothing, so the generator may be NULL then. Returns 0 on success, 1 on error. |
-| `int dropout_backward(struct dropout *dropout, const double *d_output, double *d_input, int is_training)` | The backward pass: applies the mask the latest forward cached, with the same scaling, to the gradient; at eval, or at rate 0, it copies `d_output`. It must follow the forward with the same `is_training`. Returns 0 on success, 1 on error. |
+| `int dropout_forward(struct dropout *dropout, const double *input, double *output, int is_training, double (*uniform)(void *state), void *state)` | The forward pass: during training, at a nonzero rate, it draws one value per feature from the caller's generator, keeps each element whose draw is at or above the rate, rescales the kept elements by 1 / (1 - rate), and caches the mask; at eval, or at rate 0, it copies the input and draws nothing, so the generator may be NULL then. Returns 0 on success, 1 on a NULL dropout, input or output, or on a NULL generator when it has to draw. |
+| `int dropout_backward(const struct dropout *dropout, const double *d_output, double *d_input, int is_training)` | The backward pass: applies the mask the latest forward cached, with the same scaling, to the gradient; at eval, or at rate 0, it copies `d_output`. It must follow the forward with the same `is_training`. Returns 0 on success, 1 on a NULL argument. |
 
 The dropout's state is public: `struct dropout` holds `int features`, `double rate` and
 `double *mask`, the kept-or-dropped mask of the latest forward, one value per feature. The mask is

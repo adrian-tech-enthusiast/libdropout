@@ -54,9 +54,8 @@ struct dropout {
  * Create a new dropout over the given number of features.
  *
  * The rate is the probability an element is dropped and must be in [0, 1):
- * a rate of 1 would divide by 1 - rate = 0. The features must be positive,
- * otherwise the function returns NULL. The mask buffer is allocated here, so
- * the forward and the backward allocate nothing.
+ * a rate of 1 would divide by 1 - rate = 0. The mask buffer is allocated here,
+ * so the forward and the backward allocate nothing.
  *
  * @param int features
  *   The number of features dropped independently.
@@ -64,7 +63,8 @@ struct dropout {
  *   The probability an element is dropped, in [0, 1).
  *
  * @return struct dropout*
- *   The pointer to the new dropout; otherwise NULL.
+ *   The new dropout, which dropout_destroy() frees. NULL for fewer than one
+ *   feature, for a rate outside [0, 1), or when the memory is missing.
  */
 struct dropout *dropout_create(int features, double rate);
 
@@ -106,7 +106,8 @@ void dropout_destroy(struct dropout *dropout);
  *   The caller's generator state, passed back unchanged; NULL allowed.
  *
  * @return int
- *   Returns 0 on success, 1 on error (a NULL argument where one is needed).
+ *   0 on success. 1 when the dropout, the input or the output is NULL, or when
+ *   the generator is NULL and the call has to draw. Nothing changes then.
  *
  * @see dropout_backward
  */
@@ -124,7 +125,7 @@ int dropout_forward(struct dropout *dropout, const double *input, double *output
  * It must follow the forward with the same is_training: the mask is the one
  * that forward drew.
  *
- * @param struct dropout *dropout
+ * @param const struct dropout *dropout
  *   The dropout.
  * @param const double *d_output
  *   The gradient of the loss with respect to the output, features values.
@@ -134,10 +135,10 @@ int dropout_forward(struct dropout *dropout, const double *input, double *output
  *   Non-zero during training, zero at eval; the same as the forward's.
  *
  * @return int
- *   Returns 0 on success, 1 on error (a NULL argument).
+ *   0 on success, 1 when one of the three pointers is NULL. Nothing changes then.
  *
  * @see dropout_forward
  */
-int dropout_backward(struct dropout *dropout, const double *d_output, double *d_input, int is_training);
+int dropout_backward(const struct dropout *dropout, const double *d_output, double *d_input, int is_training);
 
 #endif // DROPOUT_H

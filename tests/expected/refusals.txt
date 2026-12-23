@@ -1,0 +1,12 @@
+dropout_create() for no features: refused
+dropout_create() with a rate of 1: refused
+dropout_create() with a negative rate: refused
+dropout_create() without any memory: refused
+dropout_create() without memory for the last block: refused
+dropout_forward() without a dropout: refused
+dropout_forward() without an input: refused
+dropout_forward() without an output: refused
+dropout_forward() without a generator: refused
+dropout_backward() without a dropout: refused
+dropout_backward() without a gradient: refused
+dropout_backward() without a place for the result: refused
