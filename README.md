@@ -29,13 +29,13 @@ You need a C compiler, such as `gcc` or `clang`. This library comes first:
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libdropout/releases). These commands
-install version 1.0.0 with the [GitHub CLI](https://cli.github.com), because the repository is
+install version 2.0.0 with the [GitHub CLI](https://cli.github.com), because the repository is
 private:
 
 1. Download the library and its header:
 
    ```bash
-   VERSION=v1.0.0
+   VERSION=v2.0.0
    gh release download $VERSION -R adrian-tech-enthusiast/libdropout -p libdropout.so
    gh api -H "Accept: application/vnd.github.raw" "repos/adrian-tech-enthusiast/libdropout/contents/include/dropout.h?ref=$VERSION" > dropout.h
    sudo cp libdropout.so /usr/local/lib/
