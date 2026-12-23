@@ -370,42 +370,42 @@ static int check_dropout_determinism(void) {
 }
 
 /**
- * Checks that the forward refuses the NULL input and the NULL output it
- * must not be NULL.
+ * Checks that the forward refuses a missing dropout, input and output.
  *
  * @param struct dropout *dropout
  *   The dropout the calls use.
  *
  * @return int
- *   Returns 1 when both calls return the error 1, otherwise 0.
+ *   Returns 1 when each call returns the error 1, otherwise 0.
  */
 static int dropout_forward_rejects_null_arguments(struct dropout *dropout) {
   const double input[] = {1.0, 1.0, 1.0};
   double output[3];
+  int forward_null_dropout_rejects = dropout_forward(NULL, input, output, 1, NULL, NULL) == 1;
   int forward_null_input_rejects = dropout_forward(dropout, NULL, output, 1, NULL, NULL) == 1;
   int forward_null_output_rejects = dropout_forward(dropout, input, NULL, 1, NULL, NULL) == 1;
-  if (forward_null_input_rejects && forward_null_output_rejects) {
+  if (forward_null_dropout_rejects && forward_null_input_rejects && forward_null_output_rejects) {
     return 1;
   }
   return 0;
 }
 
 /**
- * Checks that the backward refuses the NULL d_output and the NULL d_input it
- * must not be NULL.
+ * Checks that the backward refuses a missing dropout, d_output and d_input.
  *
  * @param struct dropout *dropout
  *   The dropout the calls use.
  *
  * @return int
- *   Returns 1 when both calls return the error 1, otherwise 0.
+ *   Returns 1 when each call returns the error 1, otherwise 0.
  */
 static int dropout_backward_rejects_null_arguments(struct dropout *dropout) {
   const double d_output[] = {1.0, 1.0, 1.0};
   double d_input[3];
+  int backward_null_dropout_rejects = dropout_backward(NULL, d_output, d_input, 1) == 1;
   int backward_null_d_output_rejects = dropout_backward(dropout, NULL, d_input, 1) == 1;
   int backward_null_d_input_rejects = dropout_backward(dropout, d_output, NULL, 1) == 1;
-  if (backward_null_d_output_rejects && backward_null_d_input_rejects) {
+  if (backward_null_dropout_rejects && backward_null_d_output_rejects && backward_null_d_input_rejects) {
     return 1;
   }
   return 0;
