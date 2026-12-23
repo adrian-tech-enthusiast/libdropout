@@ -36,13 +36,16 @@
  *   The input vector.
  *
  * @return double
- *   The sum of the dropout's outputs.
+ *   The sum of the dropout's outputs; NAN when the forward pass fails.
  */
 static double dropout_sum_objective(struct dropout *dropout, const double *input) {
   // Run the forward pass into the fixed buffer. With the dropout off it
-  // draws nothing, so the generator may be NULL.
+  // draws nothing, so the generator may be NULL. When the pass fails there is
+  // no sum, and "not a number" fails every check that uses it.
   double output[DROPOUT_TEST_MAX_OUTPUT];
-  dropout_forward(dropout, input, output, 1, NULL, NULL);
+  if (dropout_forward(dropout, input, output, 1, NULL, NULL) != 0) {
+    return NAN;
+  }
 
   // Sum the outputs.
   double sum = 0.0;
@@ -234,7 +237,11 @@ static int check_dropout_backward_known_answer(void) {
   }
   const double input[] = {1.0, 2.0, 3.0, 4.0};
   double output[4];
-  dropout_forward(dropout, input, output, 1, unit_test_stub_uniform, &generator);
+  if (dropout_forward(dropout, input, output, 1, unit_test_stub_uniform, &generator) != 0) {
+    fprintf(stderr, "Error: the forward pass failed in the test.\n");
+    dropout_destroy(dropout);
+    return EXIT_FAILURE;
+  }
 
   const double d_output[] = {1.0, 1.0, 1.0, 1.0};
   double d_input[4];
@@ -335,8 +342,14 @@ static int check_dropout_determinism(void) {
   const double input[] = {1.0, 2.0, 3.0, 4.0};
   double first_output[4];
   double second_output[4];
-  dropout_forward(first, input, first_output, 1, unit_test_stub_uniform, &first_generator);
-  dropout_forward(second, input, second_output, 1, unit_test_stub_uniform, &second_generator);
+  int first_result = dropout_forward(first, input, first_output, 1, unit_test_stub_uniform, &first_generator);
+  int second_result = dropout_forward(second, input, second_output, 1, unit_test_stub_uniform, &second_generator);
+  if (first_result != 0 || second_result != 0) {
+    fprintf(stderr, "Error: the forward pass failed in the test.\n");
+    dropout_destroy(first);
+    dropout_destroy(second);
+    return EXIT_FAILURE;
+  }
 
   // The same sequence gives the same outputs, bit-identical, and the same
   // number of draws.
