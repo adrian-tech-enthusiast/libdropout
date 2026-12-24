@@ -29,17 +29,14 @@ You need a C compiler, such as `gcc` or `clang`. This library comes first:
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libdropout/releases). These commands
-install version 2.0.0 with the [GitHub CLI](https://cli.github.com), because the repository is
-private:
+install version 2.0.0:
 
 1. Download the library and its header:
 
    ```bash
    VERSION=v2.0.0
-   gh release download $VERSION -R adrian-tech-enthusiast/libdropout -p libdropout.so
-   gh api -H "Accept: application/vnd.github.raw" "repos/adrian-tech-enthusiast/libdropout/contents/include/dropout.h?ref=$VERSION" > dropout.h
-   sudo cp libdropout.so /usr/local/lib/
-   sudo cp dropout.h /usr/local/include/
+   sudo curl -fL https://github.com/adrian-tech-enthusiast/libdropout/releases/download/$VERSION/libdropout.so -o /usr/local/lib/libdropout.so
+   sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libdropout/$VERSION/include/dropout.h -o /usr/local/include/dropout.h
    ```
 
 2. Tell the system where it is. The second command prints the path when it is found:
