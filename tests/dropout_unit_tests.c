@@ -1,8 +1,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <test.h>
 #include "../include/dropout.h"
-#include "unit_test_callbacks.h"
 #include "unit_test_generators.h"
 #include "dropout_unit_tests.h"
 
@@ -65,46 +65,22 @@ static int check_dropout_create_validation(void) {
   int failures = 0;
 
   // Invalid dimensions and rates give no dropout.
-  if (dropout_create(0, 0.5) != NULL) {
-    printf("dropout: create rejects a zero features\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dropout: create rejects a zero features\n  Result:   Test Passed\n\n");
-  }
-  if (dropout_create(-2, 0.5) != NULL) {
-    printf("dropout: create rejects a negative features\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dropout: create rejects a negative features\n  Result:   Test Passed\n\n");
-  }
-  if (dropout_create(2, -0.1) != NULL) {
-    printf("dropout: create rejects a negative rate\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dropout: create rejects a negative rate\n  Result:   Test Passed\n\n");
-  }
-  if (dropout_create(2, 1.0) != NULL) {
-    printf("dropout: create rejects a rate of 1\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dropout: create rejects a rate of 1\n  Result:   Test Passed\n\n");
-  }
-  if (dropout_create(2, 1.5) != NULL) {
-    printf("dropout: create rejects a rate above 1\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dropout: create rejects a rate above 1\n  Result:   Test Passed\n\n");
-  }
+  const struct dropout *refused = dropout_create(0, 0.5);
+  failures += unit_test_report("dropout_create()", refused == NULL, "it refuses 0 features");
+  refused = dropout_create(-2, 0.5);
+  failures += unit_test_report("dropout_create()", refused == NULL, "it refuses a negative number of features");
+  refused = dropout_create(2, -0.1);
+  failures += unit_test_report("dropout_create()", refused == NULL, "it refuses a negative rate");
+  refused = dropout_create(2, 1.0);
+  failures += unit_test_report("dropout_create()", refused == NULL, "it refuses a rate of 1");
+  refused = dropout_create(2, 1.5);
+  failures += unit_test_report("dropout_create()", refused == NULL, "it refuses a rate above 1");
 
   // A NaN rate fails both comparisons of the range check, and must be
   // rejected too.
   double nan_rate = nan("");
-  if (dropout_create(2, nan_rate) != NULL) {
-    printf("dropout: create rejects a NaN rate\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dropout: create rejects a NaN rate\n  Result:   Test Passed\n\n");
-  }
+  refused = dropout_create(2, nan_rate);
+  failures += unit_test_report("dropout_create()", refused == NULL, "it refuses a rate that is not a number");
 
   // Destroying NULL does nothing and must not crash.
   dropout_destroy(NULL);
@@ -149,9 +125,8 @@ static int check_dropout_forward_known_answer(void) {
   failures += unit_test_array("dropout: the training forward drops and rescales", output, expected, 4, DROPOUT_TEST_TOLERANCE_KNOWN);
 
   // The library drew exactly one value per feature, and only from the
-  // caller's generator: four draws for four features. A wrong count differs
-  // by at least one, so the half-unit tolerance admits the right count only.
-  failures += unit_test_value("dropout: the forward drew one value per feature", (double)generator.draw_count, 4.0, 0.5);
+  // caller's generator: four draws for four features.
+  failures += unit_test_value("dropout: the forward drew one value per feature", (double)generator.draw_count, 4.0, 0.0);
 
   dropout_destroy(dropout);
   if (failures > 0) {
@@ -186,7 +161,7 @@ static int check_dropout_identity(void) {
     return EXIT_FAILURE;
   }
   failures += unit_test_array("dropout: the eval forward is the identity", output, input, 3, DROPOUT_TEST_TOLERANCE_KNOWN);
-  failures += unit_test_value("dropout: the eval forward drew nothing", (double)generator.draw_count, 0.0, 0.5);
+  failures += unit_test_value("dropout: the eval forward drew nothing", (double)generator.draw_count, 0.0, 0.0);
 
   // At rate 0, even the training forward is the identity and draws nothing.
   struct dropout *off = dropout_create(3, 0.0);
@@ -204,7 +179,7 @@ static int check_dropout_identity(void) {
     return EXIT_FAILURE;
   }
   failures += unit_test_array("dropout: the rate-0 forward is the identity", output, input, 3, DROPOUT_TEST_TOLERANCE_KNOWN);
-  failures += unit_test_value("dropout: the rate-0 forward drew nothing", (double)off_generator.draw_count, 0.0, 0.5);
+  failures += unit_test_value("dropout: the rate-0 forward drew nothing", (double)off_generator.draw_count, 0.0, 0.0);
 
   dropout_destroy(off);
   dropout_destroy(dropout);
@@ -354,12 +329,7 @@ static int check_dropout_determinism(void) {
   // The same sequence gives the same outputs, bit-identical, and the same
   // number of draws.
   int failures = unit_test_identical("dropout: the same generator sequence gives the same outputs", first_output, second_output, 4);
-  if (first_generator.draw_count != second_generator.draw_count) {
-    printf("dropout: the same generator sequence gives the same draw count\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dropout: the same generator sequence gives the same draw count\n  Result:   Test Passed\n\n");
-  }
+  failures += unit_test_report("dropout", first_generator.draw_count == second_generator.draw_count, "the same generator sequence gives the same draw count");
 
   dropout_destroy(first);
   dropout_destroy(second);
@@ -446,20 +416,12 @@ static int check_dropout_argument_validation(void) {
   }
   const double input[] = {1.0, 1.0, 1.0};
   double output[3];
-  if (dropout_functions_reject_null_arguments(dropout) == 0) {
-    printf("dropout: the functions fail on a NULL argument\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dropout: the functions fail on a NULL argument\n  Result:   Test Passed\n\n");
-  }
+  const int rejects_all = dropout_functions_reject_null_arguments(dropout);
+  failures += unit_test_report("dropout", rejects_all, "the functions refuse each NULL argument");
 
   // The training forward at a nonzero rate needs the generator.
-  if (dropout_forward(dropout, input, output, 1, NULL, NULL) != 1) {
-    printf("dropout: the training forward fails without a generator\n  Result:   Test Failed\n\n");
-    failures = failures + 1;
-  } else {
-    printf("dropout: the training forward fails without a generator\n  Result:   Test Passed\n\n");
-  }
+  const int status = dropout_forward(dropout, input, output, 1, NULL, NULL);
+  failures += unit_test_report("dropout_forward()", status == 1, "training refuses no generator");
 
   dropout_destroy(dropout);
   if (failures > 0) {
