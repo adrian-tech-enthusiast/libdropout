@@ -244,6 +244,60 @@ static int check_dropout_backward_known_answer(void) {
 }
 
 /**
+ * Checks both passes at a rate that differs from its rest, 1 - rate.
+ *
+ * At the rate 0.5 the two are the same number, so only another rate shows
+ * which of them the scale uses.
+ *
+ * @return int
+ *   Returns EXIT_SUCCESS if every check passes, otherwise EXIT_FAILURE.
+ */
+static int check_dropout_uneven_rate(void) {
+  // Hand-computed at the rate 0.75, where the kept elements carry
+  // 1 / (1 - 0.75) = 4. The first draw is the rate itself, which is kept, and
+  // the second is the largest number below it, which is dropped:
+  //   draws (0.75, below 0.75, 0.9, 0.1) -> mask (1, 0, 1, 0)
+  //   input (1, 2, 3, 4)                 -> output (4, 0, 12, 0)
+  //   d_output (5, 6, 7, 8)              -> d_input (20, 0, 28, 0)
+  double just_below = nextafter(0.75, 0.0);
+  const double draws[] = {0.75, just_below, 0.9, 0.1};
+  struct unit_test_generator generator;
+  unit_test_generator_init(&generator, draws, 4);
+
+  struct dropout *dropout = dropout_create(4, 0.75);
+  if (dropout == NULL) {
+    fprintf(stderr, "Error: the test could not create the dropout.\n");
+    return EXIT_FAILURE;
+  }
+  const double input[] = {1.0, 2.0, 3.0, 4.0};
+  double output[4];
+  if (dropout_forward(dropout, input, output, 1, unit_test_stub_uniform, &generator) != 0) {
+    fprintf(stderr, "Error: the forward pass failed in the test.\n");
+    dropout_destroy(dropout);
+    return EXIT_FAILURE;
+  }
+  const double expected_output[] = {4.0, 0.0, 12.0, 0.0};
+  int failures = 0;
+  failures += unit_test_array("dropout: the forward at the rate 0.75", output, expected_output, 4, DROPOUT_TEST_TOLERANCE_KNOWN);
+
+  const double d_output[] = {5.0, 6.0, 7.0, 8.0};
+  double d_input[4];
+  if (dropout_backward(dropout, d_output, d_input, 1) != 0) {
+    fprintf(stderr, "Error: the backward pass failed in the test.\n");
+    dropout_destroy(dropout);
+    return EXIT_FAILURE;
+  }
+  const double expected_d_input[] = {20.0, 0.0, 28.0, 0.0};
+  failures += unit_test_array("dropout: the backward at the rate 0.75", d_input, expected_d_input, 4, DROPOUT_TEST_TOLERANCE_KNOWN);
+
+  dropout_destroy(dropout);
+  if (failures > 0) {
+    return EXIT_FAILURE;
+  }
+  return EXIT_SUCCESS;
+}
+
+/**
  * Checks the backward against finite differences with the dropout off.
  *
  * The mask is random, so the finite-difference check runs with the dropout
@@ -447,6 +501,9 @@ int run_dropout_unit_tests(void) {
     failures = failures + 1;
   }
   if (check_dropout_backward_known_answer() == EXIT_FAILURE) {
+    failures = failures + 1;
+  }
+  if (check_dropout_uneven_rate() == EXIT_FAILURE) {
     failures = failures + 1;
   }
   if (check_dropout_finite_difference() == EXIT_FAILURE) {
