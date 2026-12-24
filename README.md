@@ -4,8 +4,9 @@
 |---|---|
 | ![C11](.github/language.svg) | [![coverage](.github/coverage.svg)](https://github.com/adrian-tech-enthusiast/libdropout/actions/workflows/unit-tests.yml) |
 
-A C library with the dropout layer of neural networks: each training step drops a random part of the
-values and scales up the rest, so the network relies on no single value (Srivastava et al., 2014).
+A C library with the dropout layer of neural networks, as in
+[Srivastava et al. (2014)](https://jmlr.org/papers/v15/srivastava14a.html): each training step drops
+a random part of the values and scales up the rest, so the network relies on no single value.
 
 ## Features
 
@@ -16,6 +17,25 @@ values and scales up the rest, so the network relies on no single value (Srivast
 - **Forward and backward:** `dropout_backward()` applies the mask of the last forward pass to the
   gradient. Outside training, or at rate 0, both copy their input and draw nothing.
 - **No allocation in a step:** the mask is allocated once, with the layer.
+
+## Standards and papers
+
+| Source | What the library takes from it | Where |
+|---|---|---|
+| Nitish Srivastava, Geoffrey Hinton, Alex Krizhevsky, Ilya Sutskever and Ruslan Salakhutdinov, [Dropout: A Simple Way to Prevent Neural Networks from Overfitting](https://jmlr.org/papers/v15/srivastava14a.html) (Journal of Machine Learning Research, 2014), section 4 | each value is kept or dropped by its own draw, and the gradient goes through the kept ones | `dropout_forward()`, `dropout_backward()` |
+| the same paper, section 10 | the kept values are scaled up during the training, so nothing has to change after it | `dropout_forward()`, `dropout_backward()` |
+
+What is different:
+
+- **The rate:** the paper's `p` is the probability to keep a value. Here `rate` is the probability to
+  drop it, so `p` is `1 - rate`.
+- **The scaling:** section 4 of the paper multiplies the weights by `p` after the training. Section 10
+  names the way of this library, 1 / `p` during the training, and calls the two equivalent when the
+  learning rate and the first weights are scaled to match. Its usual name, inverted dropout, isn't in
+  the paper.
+
+A transformer applies dropout to the output of each of its sub-layers:
+[Attention Is All You Need](https://arxiv.org/abs/1706.03762) (Vaswani et al., 2017), section 5.4.
 
 ## Requirements
 
@@ -163,14 +183,6 @@ The dropout's state is public: `struct dropout` holds `int features`, `double ra
 `double *mask`, the kept-or-dropped mask of the latest forward, one value per feature. The mask is
 allocated at create time and overwritten by each training forward, so a training step allocates
 nothing.
-
-## References
-
-- Nitish Srivastava, Geoffrey Hinton, Alex Krizhevsky, Ilya Sutskever and Ruslan Salakhutdinov,
-  "Dropout: A Simple Way to Prevent Neural Networks from Overfitting" (2014).
-  <https://jmlr.org/papers/v15/srivastava14a.html>
-- Ashish Vaswani et al., "Attention Is All You Need" (2017), section 3.5.
-  <https://arxiv.org/abs/1706.03762>
 
 ## License
 

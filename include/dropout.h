@@ -1,3 +1,19 @@
+/**
+ * @file dropout.h
+ * @brief The dropout layer of neural networks: it drops random values during
+ * the training, and scales the others up.
+ *
+ * It follows section 4 of Srivastava et al., with the scaling of their section
+ * 10. A transformer uses it as section 5.4 of Vaswani et al. says.
+ *
+ * @see https://jmlr.org/papers/v15/srivastava14a.html
+ *   Srivastava, N., Hinton, G., Krizhevsky, A., Sutskever, I. and Salakhutdinov,
+ *   R. (2014). Dropout: A Simple Way to Prevent Neural Networks from
+ *   Overfitting. Journal of Machine Learning Research, 15 (56), 1929-1958.
+ * @see https://arxiv.org/abs/1706.03762
+ *   Vaswani, A. et al. (2017). Attention Is All You Need.
+ */
+
 #ifndef DROPOUT_H
 #define DROPOUT_H
 
@@ -5,8 +21,7 @@
  * Dropout structure definition.
  *
  * Dropout zeroes random elements of a vector during training and rescales
- * the rest, so the expected value of every element stays the same (the
- * inverted dropout of Srivastava et al., 2014):
+ * the rest, so the expected value of every element stays the same:
  *
  * Formula: y_i = x_i * mask_i / (1 - rate)   (training)
  * Formula: y_i = x_i                         (eval, or rate = 0)
@@ -21,10 +36,14 @@
  * time, so a training step allocates nothing; the backward applies the same
  * scaling and must follow the forward with the same is_training.
  *
- * @see https://jmlr.org/papers/v15/srivastava14a.html Srivastava, Hinton,
- *   Krizhevsky, Sutskever and Salakhutdinov, "Dropout: A Simple Way to
- *   Prevent Neural Networks from Overfitting", 2014; Vaswani et al., "Attention
- *   Is All You Need", 2017, section 3.5.
+ * The mask is the vector r of section 4 of Srivastava et al. Their p is the
+ * probability to keep an element, so it is 1 - rate here. Their section 4
+ * multiplies the weights by p after the training. Section 10 names the other
+ * way, which is this one: 1 / p during the training, and nothing after it. It
+ * is often called inverted dropout.
+ *
+ * @see https://jmlr.org/papers/v15/srivastava14a.html
+ *   Srivastava et al., 2014, sections 4 and 10.
  */
 struct dropout {
 
@@ -123,7 +142,8 @@ int dropout_forward(struct dropout *dropout, const double *input, double *output
  * Formula: d_input_i = d_output_i                         (eval, or rate = 0)
  *
  * It must follow the forward with the same is_training: the mask is the one
- * that forward drew.
+ * that forward drew. So the gradient goes only through the elements that were
+ * kept, as section 4 of Srivastava et al. says.
  *
  * @param const struct dropout *dropout
  *   The dropout.

@@ -80,12 +80,12 @@ int dropout_forward(struct dropout *dropout, const double *input, double *output
     return 1;
   }
 
-  // The inverted-dropout scaling keeps the expected value of every element:
-  // the kept elements carry 1 / (1 - rate), and the rest are zero.
+  // The scaling keeps the expected value of every element: the kept elements
+  // carry 1 / (1 - rate), and the rest are zero. Srivastava et al., section 10.
   double scale = 1.0 / (1.0 - dropout->rate);
 
   // Draw one value per feature, in order: keep the element when the draw is
-  // at or above the rate, drop it below.
+  // at or above the rate, drop it below. Srivastava et al., section 4.
   for (int i = 0; i < dropout->features; i++) {
     double draw = uniform(state);
     if (draw >= dropout->rate) {
