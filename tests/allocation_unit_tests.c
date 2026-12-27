@@ -47,7 +47,7 @@ static enum allocator_job_result run_passes(void *context) {
   dropout_destroy(dropout);
   int is_output_right = output[0] == 0.0 && output[1] == 4.0;
   int is_gradient_right = d_input[0] == 0.0 && d_input[1] == 4.0;
-  return (status == 0 && is_output_right == 1 && is_gradient_right == 1) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
+  return (status == 0 && is_output_right != 0 && is_gradient_right != 0) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
 }
 
 /** {@inheritdoc} */

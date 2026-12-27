@@ -101,7 +101,7 @@ static int check_creation(const struct creation *test) {
   double expected_rate = (test->is_refused != 0) ? (double)NAN : test->rate;
   failure_count += unit_test_report(name, features == expected_features, "gives the right number of features");
   int is_rate_same = unit_test_is_same_number(rate, expected_rate);
-  return failure_count + unit_test_report(name, is_rate_same == 1, "gives the right rate");
+  return failure_count + unit_test_report(name, is_rate_same != 0, "gives the right rate");
 }
 
 /**

@@ -72,7 +72,7 @@ struct dropout {
 
 /**
  * Tell whether a number is in [0, 1), as a rate and a random number have to be. NaN fails
- * both comparisons.
+ * both comparisons. It stands here for speed: a training asks it for every value.
  *
  * @param double number
  *   The number.

@@ -3,6 +3,9 @@
  * @brief The dropout layer of neural networks: it drops random values during
  * the training, and scales the others up.
  *
+ * A program creates a dropout, sends the values forward, in the training or in the evaluation, and
+ * the gradient back. dropout_backward() follows the latest forward pass, whichever that was.
+ *
  * It follows section 4 of Srivastava et al., with the scaling of their section
  * 10. A transformer uses it as section 5.4 of Vaswani et al. says.
  *
