@@ -160,7 +160,7 @@ Each function is described in [`include/dropout.h`](include/dropout.h).
 
 | Function | What it does |
 |---|---|
-| `struct dropout *dropout_create(int features, double rate)` | Creates a dropout for `features` values, each of which is dropped with the probability `rate`, in `[0, 1)`. NULL for fewer than one feature, for another rate, or when the memory is missing. |
+| `struct dropout* dropout_create(int features, double rate)` | Creates a dropout for `features` values, each of which is dropped with the probability `rate`, in `[0, 1)`. NULL for fewer than one feature, for another rate, or when the memory is missing. |
 | `void dropout_destroy(struct dropout *dropout)` | Frees a dropout; NULL does nothing. |
 | `int dropout_forward_training(struct dropout *dropout, const double *input, double *output, dropout_uniform_function uniform, void *state)` | The forward pass of the training. It draws one number per value, in their order, and keeps a value whose number isn't below the rate. With a rate of 0 it draws nothing, and the generator can be NULL. |
 | `int dropout_forward_evaluation(struct dropout *dropout, const double *input, double *output)` | The forward pass of the evaluation: the output is the input. |
