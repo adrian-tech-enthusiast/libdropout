@@ -1,136 +1,17 @@
 /**
- * @file dropout.c
- * @brief The dropout layer: what it owns, and the forward and the backward pass.
+ * @file passes.c
+ * @brief The forward pass, in the training and in the evaluation, and the backward pass.
+ *
+ * All three do one of two things with their values: they copy them, or they drop those that the
+ * mask doesn't keep and scale the others up. The forward pass chooses, and the backward pass does
+ * the same to the gradient.
  */
 
-#include <float.h>
-#include <limits.h>
-#include <math.h>
 #include <stddef.h>
 #include <string.h>
 #include <allocator.h>
 #include "../include/dropout.h"
-
-/**
- * What the library assumes about the machine. A compiler that has it otherwise
- * stops here with the message.
- */
-_Static_assert(INT_MAX == 2147483647, "libdropout needs an int of 32 bits: it counts the features");
-_Static_assert(DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "libdropout needs the usual double of 64 bits (IEEE 754): its results depend on how that rounds");
-
-/**
- * What the latest forward pass did, which the backward pass follows.
- */
-enum latest_pass {
-
-  /**
-   * There was none, or it was refused.
-   */
-  LATEST_PASS_MISSING = 0,
-
-  /**
-   * It handed its input on as it was.
-   */
-  LATEST_PASS_UNCHANGED,
-
-  /**
-   * It dropped the values that the mask doesn't keep.
-   */
-  LATEST_PASS_MASKED,
-};
-
-/** {@inheritdoc} */
-struct dropout {
-
-  /**
-   * The number of values of a pass.
-   *
-   * @var int features.
-   */
-  int features;
-
-  /**
-   * The probability to drop a value, in [0, 1).
-   *
-   * @var double rate.
-   */
-  double rate;
-
-  /**
-   * What the latest forward pass did.
-   *
-   * @var enum latest_pass latest_pass.
-   */
-  enum latest_pass latest_pass;
-
-  /**
-   * One number per feature: 1 when the value is kept, 0 when it is dropped. It is filled
-   * when latest_pass is LATEST_PASS_MASKED.
-   *
-   * @var double *mask.
-   */
-  double *mask;
-};
-
-/**
- * Tell whether a number is in [0, 1), as a rate and a random number have to be. NaN fails
- * both comparisons.
- *
- * @param double number
- *   The number.
- *
- * @return int
- *   1 when it is; otherwise 0.
- */
-static int is_below_one(double number) {
-  return number >= 0.0 && number < 1.0;
-}
-
-/** {@inheritdoc} */
-struct dropout *dropout_create(int features, double rate) {
-  if (features <= 0 || !is_below_one(rate)) {
-    return NULL;
-  }
-  struct dropout *dropout = allocator_allocate(1, sizeof(*dropout));
-  if (dropout == NULL) {
-    return NULL;
-  }
-  // The allocator refuses a size that no size_t can hold.
-  dropout->mask = allocator_allocate_zeroed((size_t)features, sizeof(double));
-  if (dropout->mask == NULL) {
-    allocator_free(dropout);
-    return NULL;
-  }
-  dropout->features = features;
-  dropout->rate = rate;
-  dropout->latest_pass = LATEST_PASS_MISSING;
-  return dropout;
-}
-
-/** {@inheritdoc} */
-void dropout_destroy(struct dropout *dropout) {
-  if (dropout == NULL) {
-    return;
-  }
-  allocator_free(dropout->mask);
-  allocator_free(dropout);
-}
-
-/** {@inheritdoc} */
-int dropout_features(const struct dropout *dropout) {
-  if (dropout == NULL) {
-    return 0;
-  }
-  return dropout->features;
-}
-
-/** {@inheritdoc} */
-double dropout_rate(const struct dropout *dropout) {
-  if (dropout == NULL) {
-    return NAN;
-  }
-  return dropout->rate;
-}
+#include "layer.h"
 
 /**
  * Tell whether a pass can read one array and write the other one. Both are there, and they
@@ -175,7 +56,7 @@ static void copy_values(const struct dropout *dropout, const double *values, dou
  *
  * @param struct dropout *dropout
  *   The dropout, whose mask is written.
- * @param double (*uniform)(void *state)
+ * @param dropout_uniform_function uniform
  *   The caller's generator.
  * @param void *state
  *   The state of the generator.
@@ -186,10 +67,10 @@ static void copy_values(const struct dropout *dropout, const double *values, dou
  * @see https://jmlr.org/papers/v15/srivastava14a.html
  *   Srivastava et al., 2014, section 4.
  */
-static int draw_mask(struct dropout *dropout, double (*uniform)(void *state), void *state) {
+static int draw_mask(struct dropout *dropout, dropout_uniform_function uniform, void *state) {
   for (int i = 0; i < dropout->features; i++) {
     double draw = uniform(state);
-    if (!is_below_one(draw)) {
+    if (!dropout_internal_is_below_one(draw)) {
       return 1;
     }
     dropout->mask[i] = (draw >= dropout->rate) ? 1.0 : 0.0;
@@ -223,7 +104,7 @@ static void scale_kept_values(const struct dropout *dropout, const double *value
 }
 
 /** {@inheritdoc} */
-int dropout_forward_training(struct dropout *dropout, const double *input, double *output, double (*uniform)(void *state), void *state) {
+int dropout_forward_training(struct dropout *dropout, const double *input, double *output, dropout_uniform_function uniform, void *state) {
   if (dropout == NULL) {
     return 1;
   }

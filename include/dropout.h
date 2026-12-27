@@ -3,6 +3,9 @@
  * @brief The dropout layer of neural networks: it drops random values during
  * the training, and scales the others up.
  *
+ * A program creates a dropout, sends the values forward, in the training or in the evaluation, and
+ * the gradient back. dropout_backward() follows the latest forward pass, whichever that was.
+ *
  * It follows section 4 of Srivastava et al., with the scaling of their section
  * 10. A transformer uses it as section 5.4 of Vaswani et al. says.
  *
@@ -59,6 +62,18 @@
  *   Srivastava et al., 2014, sections 4 and 10.
  */
 struct dropout;
+
+/**
+ * A generator of random numbers, for dropout_forward_training(): each call gives the next number,
+ * in [0, 1).
+ *
+ * @param void *state
+ *   The state of the generator, which the program owns.
+ *
+ * @return double
+ *   The number.
+ */
+typedef double (*dropout_uniform_function)(void *state);
 
 /**
  * Create a new dropout.
@@ -121,7 +136,7 @@ double dropout_rate(const struct dropout *dropout);
  *   The input, one value per feature.
  * @param double *output
  *   The place for the output, one value per feature. The input's own array is allowed.
- * @param double (*uniform)(void *state)
+ * @param dropout_uniform_function uniform
  *   The caller's generator, which gives numbers in [0, 1), such as rand() / (RAND_MAX + 1.0).
  *   Without the + 1.0, it gives 1 now and then. NULL is allowed with a rate of 0 only.
  * @param void *state
@@ -134,7 +149,7 @@ double dropout_rate(const struct dropout *dropout);
  *
  * @see dropout_backward()
  */
-int dropout_forward_training(struct dropout *dropout, const double *input, double *output, double (*uniform)(void *state), void *state);
+int dropout_forward_training(struct dropout *dropout, const double *input, double *output, dropout_uniform_function uniform, void *state);
 
 /**
  * Do the forward pass of the evaluation: hand the input on as it is.

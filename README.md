@@ -11,9 +11,10 @@ a random part of the values and scales up the rest, so the network relies on no 
 ## Features
 
 - **Inverted dropout:** in the training, each value is kept with a probability of 1 - rate and
-  multiplied by 1 / (1 - rate), so its expected value stays the same. The evaluation changes nothing.
-- **Rows too:** each value is dropped or kept for itself. So for a block of rows, make a dropout with
-  `rows * features` values.
+  multiplied by 1 / (1 - rate), so its expected value stays the same. The evaluation changes
+  nothing.
+- **Rows too:** each value is dropped or kept for itself. So for a block of rows, make a dropout
+  with `rows * features` values.
 - **A dropped value is 0.0,** also when it was NaN or infinite, and so is its gradient.
 - **Your own random numbers:** they come from a function that you pass, one for each value. The same
   numbers give the same output, and the library holds no global state.
@@ -32,12 +33,12 @@ a random part of the values and scales up the rest, so the network relies on no 
 
 What is different:
 
-- **The rate:** the paper's `p` is the probability to keep a value. Here `rate` is the probability to
-  drop it, so `p` is `1 - rate`.
-- **The scaling:** section 4 of the paper multiplies the weights by `p` after the training. Section 10
-  names the way of this library, 1 / `p` during the training, and calls the two equivalent when the
-  learning rate and the first weights are scaled to match. Its usual name, inverted dropout, isn't in
-  the paper.
+- **The rate:** the paper's `p` is the probability to keep a value. Here `rate` is the probability
+  to drop it, so `p` is `1 - rate`.
+- **The scaling:** section 4 of the paper multiplies the weights by `p` after the training. Section
+  10 names the way of this library, 1 / `p` during the training, and calls the two equivalent when
+  the learning rate and the first weights are scaled to match. Its usual name, inverted dropout,
+  isn't in the paper.
 
 A transformer applies dropout to the output of each of its sub-layers:
 [Attention Is All You Need](https://arxiv.org/abs/1706.03762) (Vaswani et al., 2017), section 5.4.
@@ -161,7 +162,7 @@ Each function is described in [`include/dropout.h`](include/dropout.h).
 |---|---|
 | `struct dropout *dropout_create(int features, double rate)` | Creates a dropout for `features` values, each of which is dropped with the probability `rate`, in `[0, 1)`. NULL for fewer than one feature, for another rate, or when the memory is missing. |
 | `void dropout_destroy(struct dropout *dropout)` | Frees a dropout; NULL does nothing. |
-| `int dropout_forward_training(struct dropout *dropout, const double *input, double *output, double (*uniform)(void *state), void *state)` | The forward pass of the training. It draws one number per value, in their order, and keeps a value whose number isn't below the rate. With a rate of 0 it draws nothing, and the generator can be NULL. |
+| `int dropout_forward_training(struct dropout *dropout, const double *input, double *output, dropout_uniform_function uniform, void *state)` | The forward pass of the training. It draws one number per value, in their order, and keeps a value whose number isn't below the rate. With a rate of 0 it draws nothing, and the generator can be NULL. |
 | `int dropout_forward_evaluation(struct dropout *dropout, const double *input, double *output)` | The forward pass of the evaluation: the output is the input. |
 | `int dropout_backward(const struct dropout *dropout, const double *d_output, double *d_input)` | The gradient of the input. It belongs to the latest forward pass, whichever that was. |
 | `int dropout_features(const struct dropout *dropout)` | The number of values of a pass; 0 for a NULL dropout. |
@@ -179,6 +180,26 @@ A training that is refused for a missing pointer or for its arrays draws no numb
 repeated with the same ones.
 
 Each thread needs a dropout of its own, because every forward pass writes into it what it did.
+
+## How it is built
+
+The library has two parts, one file each in `src/`:
+
+| File | Its part |
+|---|---|
+| `layer.c` | what a dropout holds: its size, its rate, the mask of its latest training pass, and a mark that says what the latest forward pass did |
+| `passes.c` | the forward pass, in the training and in the evaluation, and the backward pass |
+
+This is the way of `dropout_forward_training()`:
+
+1. It takes the mark of the pass before away, so that no backward pass can follow a pass that is
+   refused.
+2. It asks whether the arrays may be used, and draws the mask: one number of your generator for each
+   value.
+3. It writes 0 for each value that the mask doesn't keep, scales the others up, and marks the pass.
+
+`dropout_backward()` reads the mark, and does the same to the gradient: step 3 again after a
+training, and a copy after an evaluation.
 
 ## From version 2 to version 3
 
@@ -210,17 +231,25 @@ For the same numbers of the generator, all other results have the same bits as i
 once in two thousand million numbers. Version 2 took it, and now that training returns 1. Divide by
 `RAND_MAX + 1.0` instead.
 
-**The training takes about a third longer,** because each call looks at its arrays, and at each random
-number. The forward pass takes 46 ns in place of 33 for 16 values, and 1.28 µs in place of 1.02 for
-512. The backward pass takes 9 ns in place of 6 for 16 values, and the same time for 512.
+**The training takes about a third longer,** because each call looks at its arrays, and at each
+random number. The forward pass takes 46 ns in place of 33 for 16 values, and 1.28 µs in place of
+1.02 for 512 values. The backward pass takes 9 ns in place of 6 for 16 values, and the same time for
+512.
 
 Version 3 needs liballocator 2.3.0 or later.
 
+## Contributing
+
+Bug reports and pull requests are welcome.
+
+1. Fork the repository, and create a branch for your change.
+2. Make the change with a test for it, and run `.github/build.sh`, which builds the library and runs
+   the tests.
+3. Open a pull request that says what you changed and why.
+
 ## License
 
-All rights are reserved: nobody may use, copy, change, merge, publish or distribute this library, or
-a part of it, without a separate written agreement with the copyright holder. See
-[LICENSE](LICENSE).
+This library is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
 
 ## Contact
 
