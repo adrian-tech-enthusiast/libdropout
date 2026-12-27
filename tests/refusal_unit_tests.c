@@ -96,9 +96,9 @@ static int check_creation(const struct creation *test) {
   dropout_destroy(dropout);
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "dropout_create() with %s", test->name);  // The room is enough for each name.
-  int failure_count = unit_test_report(name, is_refused == test->is_refused, (test->is_refused == 1) ? "is refused" : "gives a dropout");
-  int expected_features = (test->is_refused == 1) ? 0 : test->features;
-  double expected_rate = (test->is_refused == 1) ? (double)NAN : test->rate;
+  int failure_count = unit_test_report(name, is_refused == test->is_refused, (test->is_refused != 0) ? "is refused" : "gives a dropout");
+  int expected_features = (test->is_refused != 0) ? 0 : test->features;
+  double expected_rate = (test->is_refused != 0) ? (double)NAN : test->rate;
   failure_count += unit_test_report(name, features == expected_features, "gives the right number of features");
   int is_rate_same = unit_test_is_same_number(rate, expected_rate);
   return failure_count + unit_test_report(name, is_rate_same == 1, "gives the right rate");
@@ -260,9 +260,9 @@ static int check_refused_call(const struct refused_call *test) {
   int first_status = run_training(dropout, values, output);
   double results[FEATURES];
   unit_test_mark_values(results, FEATURES, sizeof(double));
-  struct dropout *given_dropout = (test->has_dropout == 1) ? dropout : NULL;
-  const double *given_input = (test->has_input == 1) ? values : NULL;
-  double *given_output = (test->has_output == 1) ? results : NULL;
+  struct dropout *given_dropout = (test->has_dropout != 0) ? dropout : NULL;
+  const double *given_input = (test->has_input != 0) ? values : NULL;
+  double *given_output = (test->has_output != 0) ? results : NULL;
   int status = test->run(given_dropout, given_input, given_output);
   int failure_count = unit_test_report(test->name, first_status == 0 && status == 1, "is refused");
   size_t change_count = unit_test_count_changes(results, FEATURES, sizeof(double));
