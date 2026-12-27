@@ -61,6 +61,18 @@
 struct dropout;
 
 /**
+ * A generator of random numbers, for dropout_forward_training(): each call gives the next number,
+ * in [0, 1).
+ *
+ * @param void *state
+ *   The state of the generator, which the program owns.
+ *
+ * @return double
+ *   The number.
+ */
+typedef double (*dropout_uniform_function)(void *state);
+
+/**
  * Create a new dropout.
  *
  * @param int features
@@ -121,7 +133,7 @@ double dropout_rate(const struct dropout *dropout);
  *   The input, one value per feature.
  * @param double *output
  *   The place for the output, one value per feature. The input's own array is allowed.
- * @param double (*uniform)(void *state)
+ * @param dropout_uniform_function uniform
  *   The caller's generator, which gives numbers in [0, 1), such as rand() / (RAND_MAX + 1.0).
  *   Without the + 1.0, it gives 1 now and then. NULL is allowed with a rate of 0 only.
  * @param void *state
@@ -134,7 +146,7 @@ double dropout_rate(const struct dropout *dropout);
  *
  * @see dropout_backward()
  */
-int dropout_forward_training(struct dropout *dropout, const double *input, double *output, double (*uniform)(void *state), void *state);
+int dropout_forward_training(struct dropout *dropout, const double *input, double *output, dropout_uniform_function uniform, void *state);
 
 /**
  * Do the forward pass of the evaluation: hand the input on as it is.
