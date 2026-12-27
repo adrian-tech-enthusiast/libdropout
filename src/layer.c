@@ -19,7 +19,7 @@ _Static_assert(INT_MAX == 2147483647, "libdropout needs an int of 32 bits: it co
 _Static_assert(DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "libdropout needs the usual double of 64 bits (IEEE 754): its results depend on how that rounds");
 
 /** {@inheritdoc} */
-struct dropout *dropout_create(int features, double rate) {
+struct dropout* dropout_create(int features, double rate) {
   if (features <= 0 || !dropout_internal_is_below_one(rate)) {
     return NULL;
   }

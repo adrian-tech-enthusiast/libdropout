@@ -88,7 +88,7 @@ typedef double (*dropout_uniform_function)(void *state);
  *   The new dropout, which dropout_destroy() frees. NULL for fewer than one
  *   feature, for a rate outside of [0, 1), or when the memory is missing.
  */
-struct dropout *dropout_create(int features, double rate);
+struct dropout* dropout_create(int features, double rate);
 
 /**
  * Free a dropout.

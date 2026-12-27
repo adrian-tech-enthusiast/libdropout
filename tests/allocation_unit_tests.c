@@ -9,7 +9,6 @@
 #include <test.h>
 #include "../include/dropout.h"
 #include "allocation_unit_tests.h"
-#include "test_memory.h"
 
 /**
  * How often a new dropout asks for memory: for itself, and for the mask.
@@ -52,7 +51,7 @@ static enum allocator_job_result run_passes(void *context) {
 
 /** {@inheritdoc} */
 int run_allocation_unit_tests(void) {
-  struct allocator_counter *counter = test_memory_counter();
+  struct allocator_counter *counter = allocator_counter_of_program();
   struct allocator_counter_report report = allocator_counter_fail_each(counter, run_passes, NULL, MOST_ROUNDS);
   int failure_count = unit_test_report("dropout_create() and all passes", report.failed_count == REQUEST_COUNT, "ask for memory two times");
   failure_count += unit_test_report("dropout_create()", report.wrong_count == 0, "says when memory is missing, and leaves no block");
