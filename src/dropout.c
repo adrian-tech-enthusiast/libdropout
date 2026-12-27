@@ -1,3 +1,8 @@
+/**
+ * @file dropout.c
+ * @brief The dropout layer: what it owns, and the forward and the backward pass.
+ */
+
 #include <float.h>
 #include <limits.h>
 #include <stddef.h>
@@ -11,120 +16,154 @@
 _Static_assert(INT_MAX == 2147483647, "libdropout needs an int of 32 bits: it counts the features");
 _Static_assert(DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "libdropout needs the usual double of 64 bits (IEEE 754): its results depend on how that rounds");
 
+/**
+ * Tell whether a rate is in [0, 1). A rate of 1 would divide by 1 - rate = 0.
+ *
+ * @param double rate
+ *   The rate.
+ *
+ * @return int
+ *   1 when it is; otherwise 0, also for NaN.
+ */
+static int is_rate_valid(double rate) {
+  return rate >= 0.0 && rate < 1.0;
+}
+
 /** {@inheritdoc} */
 struct dropout *dropout_create(int features, double rate) {
-  // The rate must be in [0, 1): a rate of 1 would divide by 1 - rate = 0.
-  // The conjunction also rejects NaN, which fails both comparisons.
-  int rate_is_valid = (rate >= 0.0) && (rate < 1.0);
-  if (features <= 0 || rate_is_valid == 0) {
+  if (features <= 0 || !is_rate_valid(rate)) {
     return NULL;
   }
-
-  // Allocate the dropout object.
   struct dropout *dropout = allocator_allocate(1, sizeof(*dropout));
   if (dropout == NULL) {
     return NULL;
   }
-
-  // Allocate the mask. The allocator refuses a size that no size_t can hold.
-  size_t mask_count = (size_t)features;
-  dropout->mask = allocator_allocate(mask_count, sizeof(double));
+  // The allocator refuses a size that no size_t can hold.
+  dropout->mask = allocator_allocate((size_t)features, sizeof(double));
   if (dropout->mask == NULL) {
     allocator_free(dropout);
     return NULL;
   }
-
-  // Init dropout object properties: the dimensions, the rate, and the mask
-  // zero-filled; every training forward overwrites the whole mask before the
-  // backward reads it.
   dropout->features = features;
   dropout->rate = rate;
-  for (size_t i = 0; i < mask_count; i++) {
+  for (int i = 0; i < features; i++) {
     dropout->mask[i] = 0.0;
   }
-
-  // The dropout is ready.
   return dropout;
 }
 
 /** {@inheritdoc} */
 void dropout_destroy(struct dropout *dropout) {
-  // Nothing to free for a NULL pointer.
   if (dropout == NULL) {
     return;
   }
-
-  // Free the children first, then the struct itself.
   allocator_free(dropout->mask);
-  dropout->mask = NULL;
   allocator_free(dropout);
+}
+
+/**
+ * Tell whether a pass drops values. The evaluation doesn't, and neither does a rate of 0: such
+ * a pass hands every value on as it is.
+ *
+ * @param const struct dropout *dropout
+ *   The dropout.
+ * @param int is_training
+ *   0 for the evaluation; any other number for the training.
+ *
+ * @return int
+ *   1 when it does; otherwise 0.
+ */
+static int drops_values(const struct dropout *dropout, int is_training) {
+  return is_training != 0 && dropout->rate != 0.0;
+}
+
+/**
+ * Copy the values of one array to another one.
+ *
+ * @param const double *from
+ *   The values.
+ * @param double *to
+ *   The place for the copies.
+ * @param int count
+ *   The number of values.
+ */
+static void copy_values(const double *from, double *to, int count) {
+  for (int i = 0; i < count; i++) {
+    to[i] = from[i];
+  }
+}
+
+/**
+ * Draw a new mask, one number per feature and in their order. A value is kept when its number
+ * isn't below the rate.
+ *
+ * @param struct dropout *dropout
+ *   The dropout, whose mask is written.
+ * @param double (*uniform)(void *state)
+ *   The caller's generator, which gives numbers in [0, 1).
+ * @param void *state
+ *   The state of the generator.
+ *
+ * @see https://jmlr.org/papers/v15/srivastava14a.html
+ *   Srivastava et al., 2014, section 4.
+ */
+static void draw_mask(struct dropout *dropout, double (*uniform)(void *state), void *state) {
+  for (int i = 0; i < dropout->features; i++) {
+    double draw = uniform(state);
+    dropout->mask[i] = (draw >= dropout->rate) ? 1.0 : 0.0;
+  }
+}
+
+/**
+ * Drop the values that the mask doesn't keep, and scale the others up, so that the expected
+ * value of each one stays the same.
+ *
+ * Both passes need it: the output is linear in the input, so the gradient takes the same way.
+ *
+ * @param const struct dropout *dropout
+ *   The dropout, with the mask of the latest forward pass.
+ * @param const double *values
+ *   The values, one per feature.
+ * @param double *results
+ *   The place for the results, one per feature.
+ *
+ * @see https://jmlr.org/papers/v15/srivastava14a.html
+ *   Srivastava et al., 2014, section 10.
+ */
+static void scale_kept_values(const struct dropout *dropout, const double *values, double *results) {
+  double scale = 1.0 / (1.0 - dropout->rate);
+  for (int i = 0; i < dropout->features; i++) {
+    double kept = values[i] * dropout->mask[i];
+    results[i] = kept * scale;
+  }
 }
 
 /** {@inheritdoc} */
 int dropout_forward(struct dropout *dropout, const double *input, double *output, int is_training, double (*uniform)(void *state), void *state) {
-  // Validate the pointers.
   if (dropout == NULL || input == NULL || output == NULL) {
     return 1;
   }
-
-  // At eval, or at rate 0, nothing is dropped and nothing is drawn.
-  if (is_training == 0 || dropout->rate == 0.0) {
-    for (int i = 0; i < dropout->features; i++) {
-      output[i] = input[i];
-    }
+  if (!drops_values(dropout, is_training)) {
+    copy_values(input, output, dropout->features);
     return 0;
   }
-
-  // Training with a nonzero rate needs the caller's generator.
   if (uniform == NULL) {
     return 1;
   }
-
-  // The scaling keeps the expected value of every element: the kept elements
-  // carry 1 / (1 - rate), and the rest are zero. Srivastava et al., section 10.
-  double scale = 1.0 / (1.0 - dropout->rate);
-
-  // Draw one value per feature, in order: keep the element when the draw is
-  // at or above the rate, drop it below. Srivastava et al., section 4.
-  for (int i = 0; i < dropout->features; i++) {
-    double draw = uniform(state);
-    if (draw >= dropout->rate) {
-      dropout->mask[i] = 1.0;
-    } else {
-      dropout->mask[i] = 0.0;
-    }
-    double kept = input[i] * dropout->mask[i];
-    output[i] = kept * scale;
-  }
-
-  // The forward pass is done; the backward reuses the mask it cached.
+  draw_mask(dropout, uniform, state);
+  scale_kept_values(dropout, input, output);
   return 0;
 }
 
 /** {@inheritdoc} */
 int dropout_backward(const struct dropout *dropout, const double *d_output, double *d_input, int is_training) {
-  // Validate the pointers.
   if (dropout == NULL || d_output == NULL || d_input == NULL) {
     return 1;
   }
-
-  // At eval, or at rate 0, the gradient passes through unchanged.
-  if (is_training == 0 || dropout->rate == 0.0) {
-    for (int i = 0; i < dropout->features; i++) {
-      d_input[i] = d_output[i];
-    }
+  if (!drops_values(dropout, is_training)) {
+    copy_values(d_output, d_input, dropout->features);
     return 0;
   }
-
-  // The same scaling the forward applied, through the mask of the latest
-  // forward: the dropout is linear in its input, so the gradient is the
-  // input times the kept-or-dropped mask over the scaling.
-  double scale = 1.0 / (1.0 - dropout->rate);
-  for (int i = 0; i < dropout->features; i++) {
-    double kept = d_output[i] * dropout->mask[i];
-    d_input[i] = kept * scale;
-  }
-
-  // The backward pass is done.
+  scale_kept_values(dropout, d_output, d_input);
   return 0;
 }
