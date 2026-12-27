@@ -11,7 +11,9 @@ a random part of the values and scales up the rest, so the network relies on no 
 ## Features
 
 - **Inverted dropout:** in the training, each value is kept with a probability of 1 - rate and
-  divided by 1 - rate, so its expected value stays the same. The evaluation changes nothing.
+  multiplied by 1 / (1 - rate), so its expected value stays the same. The evaluation changes nothing.
+- **Rows too:** each value is dropped or kept for itself. So for a block of rows, make a dropout with
+  `rows * features` values.
 - **A dropped value is 0.0,** also when it was NaN or infinite, and so is its gradient.
 - **Your own random numbers:** they come from a function that you pass, one for each value. The same
   numbers give the same output, and the library holds no global state.
@@ -173,6 +175,9 @@ into an array when:
 - the generator gives a number outside of `[0, 1)`, or NaN; it isn't asked again then,
 - there was no forward pass before `dropout_backward()`, or the latest one was refused.
 
+A training that is refused for a missing pointer or for its arrays draws no number, so it can be
+repeated with the same ones.
+
 Each thread needs a dropout of its own, because every forward pass writes into it what it did.
 
 ## From version 2 to version 3
@@ -201,7 +206,11 @@ These calls answer otherwise:
 
 For the same numbers of the generator, all other results have the same bits as in version 2.
 
-**The training takes a little longer,** because each call looks at its arrays, and at each random
+**Look at your generator:** the usual line `(double)rand() / RAND_MAX` gives 1.0 now and then, about
+once in two thousand million numbers. Version 2 took it, and now that training returns 1. Divide by
+`RAND_MAX + 1.0` instead.
+
+**The training takes about a third longer,** because each call looks at its arrays, and at each random
 number. The forward pass takes 46 ns in place of 33 for 16 values, and 1.28 µs in place of 1.02 for
 512. The backward pass takes 9 ns in place of 6 for 16 values, and the same time for 512.
 
