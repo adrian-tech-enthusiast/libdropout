@@ -105,7 +105,7 @@ static int check_creation(const struct creation *test) {
 }
 
 /**
- * A pass, with the arguments that can be missing.
+ * A pass, with the arguments that can be wrong.
  *
  * @param struct dropout *dropout
  *   The dropout, or NULL.
@@ -113,14 +113,16 @@ static int check_creation(const struct creation *test) {
  *   The array that is read, or NULL.
  * @param double *output
  *   The array that is written, or NULL.
+ * @param struct unit_test_planned_numbers *draws
+ *   The random numbers, or NULL for a call without a generator.
  *
  * @return int
  *   What the function returned.
  */
-typedef int (*pass_function)(struct dropout *dropout, const double *input, double *output);
+typedef int (*pass_function)(struct dropout *dropout, const double *input, double *output, struct unit_test_planned_numbers *draws);
 
 /**
- * Run a training whose draws keep every value.
+ * Run a training.
  *
  * @param struct dropout *dropout
  *   The dropout, or NULL.
@@ -128,18 +130,21 @@ typedef int (*pass_function)(struct dropout *dropout, const double *input, doubl
  *   The array that is read, or NULL.
  * @param double *output
  *   The array that is written, or NULL.
+ * @param struct unit_test_planned_numbers *draws
+ *   The random numbers, or NULL for a call without a generator.
  *
  * @return int
  *   What the function returned.
  */
-static int run_training(struct dropout *dropout, const double *input, double *output) {
-  static const double draw = 0.75;
-  struct unit_test_planned_numbers planned = {.numbers = &draw, .count = 1, .given_count = 0};
-  return dropout_forward_training(dropout, input, output, unit_test_next_number, &planned);
+static int run_training(struct dropout *dropout, const double *input, double *output, struct unit_test_planned_numbers *draws) {
+  if (draws == NULL) {
+    return dropout_forward_training(dropout, input, output, NULL, NULL);
+  }
+  return dropout_forward_training(dropout, input, output, unit_test_next_number, draws);
 }
 
 /**
- * Run a training without a generator.
+ * Run an evaluation.
  *
  * @param struct dropout *dropout
  *   The dropout, or NULL.
@@ -147,12 +152,15 @@ static int run_training(struct dropout *dropout, const double *input, double *ou
  *   The array that is read, or NULL.
  * @param double *output
  *   The array that is written, or NULL.
+ * @param struct unit_test_planned_numbers *draws
+ *   Not used.
  *
  * @return int
  *   What the function returned.
  */
-static int run_training_without_generator(struct dropout *dropout, const double *input, double *output) {
-  return dropout_forward_training(dropout, input, output, NULL, NULL);
+static int run_evaluation(struct dropout *dropout, const double *input, double *output, struct unit_test_planned_numbers *draws) {
+  (void)draws;
+  return dropout_forward_evaluation(dropout, input, output);
 }
 
 /**
@@ -164,13 +172,47 @@ static int run_training_without_generator(struct dropout *dropout, const double 
  *   The array that is read, or NULL.
  * @param double *output
  *   The array that is written, or NULL.
+ * @param struct unit_test_planned_numbers *draws
+ *   Not used.
  *
  * @return int
  *   What the function returned.
  */
-static int run_backward(struct dropout *dropout, const double *input, double *output) {
+static int run_backward(struct dropout *dropout, const double *input, double *output, struct unit_test_planned_numbers *draws) {
+  (void)draws;
   return dropout_backward(dropout, input, output);
 }
+
+/**
+ * What is wrong with a call.
+ */
+enum mistake {
+
+  /**
+   * There is no dropout.
+   */
+  MISTAKE_NO_DROPOUT,
+
+  /**
+   * There is no array to read.
+   */
+  MISTAKE_NO_INPUT,
+
+  /**
+   * There is no array to write.
+   */
+  MISTAKE_NO_OUTPUT,
+
+  /**
+   * There is no generator.
+   */
+  MISTAKE_NO_GENERATOR,
+
+  /**
+   * The array to write begins at the second value of the one to read.
+   */
+  MISTAKE_SHARED_ARRAYS,
+};
 
 /**
  * A call that is refused after a good training.
@@ -178,7 +220,7 @@ static int run_backward(struct dropout *dropout, const double *input, double *ou
 struct refused_call {
 
   /**
-   * What is called, and what is missing.
+   * What is called, and what is wrong.
    *
    * @var const char *name.
    */
@@ -199,54 +241,76 @@ struct refused_call {
   pass_function run;
 
   /**
-   * 1 when the call has a dropout, otherwise 0.
+   * What is wrong with the call.
    *
-   * @var int has_dropout.
+   * @var enum mistake mistake.
    */
-  int has_dropout;
+  enum mistake mistake;
 
   /**
-   * 1 when it has the array that is read, otherwise 0.
+   * What a backward pass after it returns: 0 when the training before the call is still the
+   * latest forward pass, and 1 when there is none any more.
    *
-   * @var int has_input.
+   * @var int backward_status.
    */
-  int has_input;
-
-  /**
-   * 1 when it has the array that is written, otherwise 0.
-   *
-   * @var int has_output.
-   */
-  int has_output;
-
-  /**
-   * 1 when a backward pass is possible after it, otherwise 0.
-   *
-   * @var int is_backward_possible.
-   */
-  int is_backward_possible;
+  int backward_status;
 };
 
 /**
  * The calls. Only a refused forward pass of this dropout takes away the pass before.
  */
 static const struct refused_call refused_calls[] = {
-  {"a training without a dropout", 0.5, run_training, 0, 1, 1, 1},
-  {"a training without an input", 0.5, run_training, 1, 0, 1, 0},
-  {"a training without an output", 0.5, run_training, 1, 1, 0, 0},
-  {"a training without a generator", 0.5, run_training_without_generator, 1, 1, 1, 0},
-  {"a training with a rate of 0 and without an input", 0.0, run_training, 1, 0, 1, 0},
-  {"a training with a rate of 0 and without an output", 0.0, run_training, 1, 1, 0, 0},
-  {"an evaluation without a dropout", 0.5, dropout_forward_evaluation, 0, 1, 1, 1},
-  {"an evaluation without an input", 0.5, dropout_forward_evaluation, 1, 0, 1, 0},
-  {"an evaluation without an output", 0.5, dropout_forward_evaluation, 1, 1, 0, 0},
-  {"a backward pass without a dropout", 0.5, run_backward, 0, 1, 1, 1},
-  {"a backward pass without the gradient of the output", 0.5, run_backward, 1, 0, 1, 1},
-  {"a backward pass without a place for the gradient", 0.5, run_backward, 1, 1, 0, 1},
+  {"a training without a dropout", 0.5, run_training, MISTAKE_NO_DROPOUT, 0},
+  {"a training without an input", 0.5, run_training, MISTAKE_NO_INPUT, 1},
+  {"a training without an output", 0.5, run_training, MISTAKE_NO_OUTPUT, 1},
+  {"a training without a generator", 0.5, run_training, MISTAKE_NO_GENERATOR, 1},
+  {"a training whose arrays share memory", 0.5, run_training, MISTAKE_SHARED_ARRAYS, 1},
+  {"a training with a rate of 0 and without an input", 0.0, run_training, MISTAKE_NO_INPUT, 1},
+  {"a training with a rate of 0 and without an output", 0.0, run_training, MISTAKE_NO_OUTPUT, 1},
+  {"a training with a rate of 0 whose arrays share memory", 0.0, run_training, MISTAKE_SHARED_ARRAYS, 1},
+  {"an evaluation without a dropout", 0.5, run_evaluation, MISTAKE_NO_DROPOUT, 0},
+  {"an evaluation without an input", 0.5, run_evaluation, MISTAKE_NO_INPUT, 1},
+  {"an evaluation without an output", 0.5, run_evaluation, MISTAKE_NO_OUTPUT, 1},
+  {"an evaluation whose arrays share memory", 0.5, run_evaluation, MISTAKE_SHARED_ARRAYS, 1},
+  {"a backward pass without a dropout", 0.5, run_backward, MISTAKE_NO_DROPOUT, 0},
+  {"a backward pass without the gradient of the output", 0.5, run_backward, MISTAKE_NO_INPUT, 0},
+  {"a backward pass without a place for the gradient", 0.5, run_backward, MISTAKE_NO_OUTPUT, 0},
+  {"a backward pass whose arrays share memory", 0.5, run_backward, MISTAKE_SHARED_ARRAYS, 0},
 };
 
 /**
- * Check one call: it is refused, writes nothing, and leaves the right state behind.
+ * Make a call with its mistake.
+ *
+ * @param const struct refused_call *test
+ *   The call.
+ * @param struct dropout *dropout
+ *   The dropout.
+ * @param double *results
+ *   The place for FEATURES + 1 numbers.
+ * @param struct unit_test_planned_numbers *draws
+ *   The random numbers.
+ *
+ * @return int
+ *   What the function returned.
+ */
+static int make_call(const struct refused_call *test, struct dropout *dropout, double *results, struct unit_test_planned_numbers *draws) {
+  if (test->mistake == MISTAKE_NO_DROPOUT) {
+    return test->run(NULL, values, results, draws);
+  }
+  if (test->mistake == MISTAKE_NO_INPUT) {
+    return test->run(dropout, NULL, results, draws);
+  }
+  if (test->mistake == MISTAKE_NO_OUTPUT) {
+    return test->run(dropout, values, NULL, draws);
+  }
+  if (test->mistake == MISTAKE_NO_GENERATOR) {
+    return test->run(dropout, values, results, NULL);
+  }
+  return test->run(dropout, results, results + 1, draws);
+}
+
+/**
+ * Check one call: it is refused, writes and draws nothing, and leaves the right state behind.
  *
  * @param const struct refused_call *test
  *   The call.
@@ -255,21 +319,22 @@ static const struct refused_call refused_calls[] = {
  *   How many checks failed.
  */
 static int check_refused_call(const struct refused_call *test) {
+  static const double draw = 0.75;
+  struct unit_test_planned_numbers draws = {.numbers = &draw, .count = 1, .given_count = 0};
   struct dropout *dropout = dropout_create(FEATURES, test->rate);
   double output[FEATURES];
-  int first_status = run_training(dropout, values, output);
-  double results[FEATURES];
-  unit_test_mark_values(results, FEATURES, sizeof(double));
-  struct dropout *given_dropout = (test->has_dropout != 0) ? dropout : NULL;
-  const double *given_input = (test->has_input != 0) ? values : NULL;
-  double *given_output = (test->has_output != 0) ? results : NULL;
-  int status = test->run(given_dropout, given_input, given_output);
+  int first_status = run_training(dropout, values, output, &draws);
+  draws.given_count = 0;
+  double results[FEATURES + 1];
+  unit_test_mark_values(results, FEATURES + 1, sizeof(double));
+  int status = make_call(test, dropout, results, &draws);
   int failure_count = unit_test_report(test->name, first_status == 0 && status == 1, "is refused");
-  size_t change_count = unit_test_count_changes(results, FEATURES, sizeof(double));
+  size_t change_count = unit_test_count_changes(results, FEATURES + 1, sizeof(double));
   failure_count += unit_test_report(test->name, change_count == 0, "writes nothing");
+  failure_count += unit_test_report(test->name, draws.given_count == 0, "draws nothing");
   int backward_status = dropout_backward(dropout, values, output);
-  failure_count += unit_test_report(test->name, backward_status == 1 - test->is_backward_possible, (test->is_backward_possible == 1) ? "leaves the pass before it" : "leaves no pass behind");
-  status = run_training(dropout, values, output);
+  failure_count += unit_test_report(test->name, backward_status == test->backward_status, (test->backward_status == 0) ? "leaves the pass before it" : "leaves no pass behind");
+  status = run_training(dropout, values, output, &draws);
   status += dropout_backward(dropout, values, output);
   dropout_destroy(dropout);
   return failure_count + unit_test_report(test->name, status == 0, "can be followed by a good training");

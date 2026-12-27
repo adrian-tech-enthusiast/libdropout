@@ -118,7 +118,10 @@ void dropout_destroy(struct dropout *dropout) {
 
 /** {@inheritdoc} */
 int dropout_features(const struct dropout *dropout) {
-  return (dropout == NULL) ? 0 : dropout->features;
+  if (dropout == NULL) {
+    return 0;
+  }
+  return dropout->features;
 }
 
 /** {@inheritdoc} */

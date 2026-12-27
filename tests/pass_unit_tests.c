@@ -86,10 +86,12 @@ static const double d_output[FEATURES] = {5.0, -6.0, 7.0, -8.0, 9.0};
 
 /**
  * The trainings. 0x1.7ffffffffffffp-1 is the largest number below 0.75, and
- * 0x1.fffffffffffffp-1 the largest one below 1.
+ * 0x1.fffffffffffffp-1 the largest one below 1. With a rate of 0.1, the first four outputs have
+ * another last digit than a division by 0.9 gives.
  */
 static const struct training trainings[] = {
   {"a rate of 0.5", 0.5, {0.3, 0.7, 0.9, 0.1, 0.6}, {1.0, 2.0, 3.0, 4.0, 5.0}, {0.0, 4.0, 6.0, 0.0, 10.0}, {0.0, -12.0, 14.0, 0.0, 18.0}},
+  {"a rate of 0.1", 0.1, {0.9, 0.1, 0.5, 0.2, 0.3}, {3.0, 7.0, 11.0, 0.7, 1.0}, {3.3333333333333335, 7.777777777777779, 12.222222222222223, 0.7777777777777778, 1.1111111111111112}, {5.555555555555555, -6.666666666666667, 7.777777777777779, -8.88888888888889, 10.0}},
   {"a draw beside the rate", 0.75, {0.75, 0x1.7ffffffffffffp-1, 0.9, 0.1, 0.8}, {1.0, 2.0, 3.0, 4.0, 5.0}, {4.0, 0.0, 12.0, 0.0, 20.0}, {20.0, 0.0, 28.0, 0.0, 36.0}},
   {"the smallest and the largest draw", 0.5, {0.0, 0x1.fffffffffffffp-1, 0.0, 0.0, 0x1.fffffffffffffp-1}, {1.0, 2.0, 3.0, 4.0, 5.0}, {0.0, 4.0, 0.0, 0.0, 10.0}, {0.0, -12.0, 0.0, 0.0, 18.0}},
   {"dropped values that are negative", 0.5, {0.1, 0.1, 0.1, 0.1, 0.9}, {-1.0, -0.0, -DBL_MAX, 4.0, -5.0}, {0.0, 0.0, 0.0, 0.0, -10.0}, {0.0, 0.0, 0.0, 0.0, 18.0}},
@@ -256,33 +258,48 @@ static int check_differences(void) {
 }
 
 /**
- * Check a training of each size: every value has its own draw and its own place.
+ * Tell whether a training of one size is right: every value has its own draw and its own place.
+ *
+ * @param int features
+ *   The size, below MOST_FEATURES.
+ *
+ * @return int
+ *   1 when each value is right, and nothing is written behind the last one; otherwise 0.
+ */
+static int is_size_right(int features) {
+  static const double draws[] = {0.9, 0.1, 0.8, 0.7, 0.2, 0.6, 0.3};
+  int draw_count = sizeof(draws) / sizeof(draws[0]);
+  double input[MOST_FEATURES];
+  double output[MOST_FEATURES];
+  for (int i = 0; i < MOST_FEATURES; i++) {
+    input[i] = i + 1.0;
+    output[i] = 99.5;
+  }
+  struct unit_test_planned_numbers planned = {.numbers = draws, .count = (size_t)draw_count, .given_count = 0};
+  struct dropout *dropout = dropout_create(features, 0.5);
+  int status = dropout_forward_training(dropout, input, output, unit_test_next_number, &planned);
+  dropout_destroy(dropout);
+  for (int i = 0; i < features; i++) {
+    double expected = (draws[i % draw_count] >= 0.5) ? 2.0 * input[i] : 0.0;
+    if (output[i] != expected) {
+      return 0;
+    }
+  }
+  return status == 0 && output[features] == 99.5;
+}
+
+/**
+ * Check a training of each size.
  *
  * @return int
  *   How many checks failed.
  */
 static int check_sizes(void) {
-  static const double draws[] = {0.9, 0.1, 0.8, 0.7, 0.2, 0.6, 0.3};
-  size_t draw_count = sizeof(draws) / sizeof(draws[0]);
-  double input[MOST_FEATURES];
-  double expected[MOST_FEATURES];
-  for (size_t i = 0; i < MOST_FEATURES; i++) {
-    input[i] = (double)i + 1.0;
-    expected[i] = (draws[i % draw_count] >= 0.5) ? 2.0 * input[i] : 0.0;
-  }
   int wrong_count = 0;
   for (int features = 1; features < MOST_FEATURES; features++) {
-    struct dropout *dropout = dropout_create(features, 0.5);
-    struct unit_test_planned_numbers planned = {.numbers = draws, .count = draw_count, .given_count = 0};
-    double output[MOST_FEATURES] = {[0] = 99.0};
-    output[features] = 99.0;
-    int status = dropout_forward_training(dropout, input, output, unit_test_next_number, &planned);
-    dropout_destroy(dropout);
-    int is_right = status == 0 && output[features] == 99.0;
-    for (int i = 0; i < features; i++) {
-      is_right = (output[i] == expected[i]) ? is_right : 0;
+    if (!is_size_right(features)) {
+      wrong_count++;
     }
-    wrong_count += 1 - is_right;
   }
   return unit_test_report("a training of 1 to 99 features", wrong_count == 0, "writes each value, and nothing behind the last one");
 }

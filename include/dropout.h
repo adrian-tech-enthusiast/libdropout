@@ -9,16 +9,18 @@
  * In the training, each value has its own random number u_i. With the rate, the
  * probability to drop a value:
  *
- * Formula: y_i = x_i / (1 - rate)   when u_i >= rate: the value is kept
- * Formula: y_i = 0.0                when u_i < rate: the value is dropped
+ * Formula: y_i = x_i * (1 / (1 - rate))   when u_i >= rate: the value is kept
+ * Formula: y_i = 0.0                      when u_i < rate: the value is dropped
  *
- * So the expected value of each y_i is x_i. In the evaluation, and with a rate of 0,
- * nothing is dropped and nothing is drawn:
+ * So the expected value of each y_i is x_i. The factor is calculated once for all values, and
+ * the last digit of y_i can differ from that of x_i / (1 - rate).
+ *
+ * In the evaluation, and with a rate of 0, nothing is dropped and nothing is drawn:
  *
  * Formula: y_i = x_i
  *
  * The output is linear in the input. So the gradient goes the same way: that of a kept
- * value is divided by 1 - rate, and that of a dropped one is 0.0.
+ * value is multiplied by the same factor, and that of a dropped one is 0.0.
  *
  * A dropped value gives 0.0 also when it is NaN or infinite. A kept one gives what the
  * formula gives: NaN stays NaN, and a value above DBL_MAX * (1 - rate) becomes infinite.
@@ -62,7 +64,8 @@ struct dropout;
  * Create a new dropout.
  *
  * @param int features
- *   The number of values of a pass. Each one is dropped or kept for itself.
+ *   The number of values of a pass. Each one is dropped or kept for itself, so a pass over
+ *   several rows needs rows * features here.
  * @param double rate
  *   The probability to drop a value, in [0, 1). A rate of 1 would divide by 0.
  *
@@ -108,7 +111,9 @@ double dropout_rate(const struct dropout *dropout);
  * It draws one number per feature, in their order, and before it writes the first value. So
  * the same numbers give the same output. With a rate of 0 it draws nothing.
  *
- * After a refused call there is no forward pass for dropout_backward().
+ * After a refused call there is no forward pass for dropout_backward(). A call that is refused
+ * for a missing pointer or for its arrays draws nothing, so it can be repeated with the same
+ * numbers. A wrong number shows only when it is drawn, and those before it are used up then.
  *
  * @param struct dropout *dropout
  *   The dropout. It remembers which values were dropped.
@@ -117,8 +122,8 @@ double dropout_rate(const struct dropout *dropout);
  * @param double *output
  *   The place for the output, one value per feature. The input's own array is allowed.
  * @param double (*uniform)(void *state)
- *   The caller's generator, which gives numbers in [0, 1). NULL is allowed with a rate of 0
- *   only.
+ *   The caller's generator, which gives numbers in [0, 1), such as rand() / (RAND_MAX + 1.0).
+ *   Without the + 1.0, it gives 1 now and then. NULL is allowed with a rate of 0 only.
  * @param void *state
  *   The state of the generator, which gets it with each call. The library doesn't look at
  *   it, so NULL is allowed.
