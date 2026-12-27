@@ -10,20 +10,23 @@ a random part of the values and scales up the rest, so the network relies on no 
 
 ## Features
 
-- **Inverted dropout:** in training, each value is kept with probability 1 - rate and scaled by 1 /
-  (1 - rate), so its expected value stays the same.
-- **Your own random numbers:** the mask is drawn from a function you pass, one draw for each value.
-  The same seed gives the same output, and the library holds no global state.
-- **Forward and backward:** `dropout_backward()` applies the mask of the last forward pass to the
-  gradient. Outside training, or at rate 0, both copy their input and draw nothing.
-- **No allocation in a step:** the mask is allocated once, with the layer.
+- **Inverted dropout:** in the training, each value is kept with a probability of 1 - rate and
+  divided by 1 - rate, so its expected value stays the same. The evaluation changes nothing.
+- **A dropped value is 0.0,** also when it was NaN or infinite, and so is its gradient.
+- **Your own random numbers:** they come from a function that you pass, one for each value. The same
+  numbers give the same output, and the library holds no global state.
+- **A backward pass that can't be mixed up:** the dropout remembers its latest forward pass, and
+  `dropout_backward()` follows it.
+- **Wrong calls are refused:** arrays that share memory by accident, a random number outside of
+  `[0, 1)`, or a backward pass without a forward pass. The call returns 1 and writes nothing.
+- **No allocation in a step:** `dropout_create()` asks for all memory.
 
 ## Standards and papers
 
 | Source | What the library takes from it | Where |
 |---|---|---|
-| Nitish Srivastava, Geoffrey Hinton, Alex Krizhevsky, Ilya Sutskever and Ruslan Salakhutdinov, [Dropout: A Simple Way to Prevent Neural Networks from Overfitting](https://jmlr.org/papers/v15/srivastava14a.html) (Journal of Machine Learning Research, 2014), section 4 | each value is kept or dropped by its own draw, and the gradient goes through the kept ones | `dropout_forward()`, `dropout_backward()` |
-| the same paper, section 10 | the kept values are scaled up during the training, so nothing has to change after it | `dropout_forward()`, `dropout_backward()` |
+| Nitish Srivastava, Geoffrey Hinton, Alex Krizhevsky, Ilya Sutskever and Ruslan Salakhutdinov, [Dropout: A Simple Way to Prevent Neural Networks from Overfitting](https://jmlr.org/papers/v15/srivastava14a.html) (Journal of Machine Learning Research, 2014), section 4 | each value is kept or dropped by its own draw, and the gradient goes through the kept ones | `dropout_forward_training()`, `dropout_backward()` |
+| the same paper, section 10 | the kept values are scaled up during the training, so nothing has to change after it | `dropout_forward_training()`, `dropout_backward()` |
 
 What is different:
 
@@ -43,7 +46,7 @@ You need a C compiler, such as `gcc` or `clang`. This library comes first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v1.0.0) or later | gives the memory, and lets your program replace where it comes from |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [2.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v2.3.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
 
 ## Installation
 
@@ -67,14 +70,22 @@ install version 2.0.1:
    ```
 
 To put the library into your program instead, link `libdropout.a` from the same release, and
-`liballocator.a` after it. To build both yourself, clone the repository and run
-`.github/build.sh install`, which writes to `/usr/local`, or to the folder in `PREFIX`.
+`liballocator.a` after it:
+
+```bash
+gcc -o my_program my_program.c libdropout.a liballocator.a
+```
+
+To build both yourself, clone the repository and run `.github/build.sh install`, which writes to
+`/usr/local`, or to the folder in `PREFIX`. It compiles with `-ffp-contract=off`, as the other
+libraries of this family. This one gives the same bits without the option, because it adds no
+product to another number.
 
 ## Usage
 
 ### Example
 
-It runs a training step, its backward pass, and a pass outside training:
+It runs a training step with its backward pass, and then an evaluation:
 
 ```c
 #include <dropout.h>
@@ -82,72 +93,44 @@ It runs a training step, its backward pass, and a pass outside training:
 #include <stdio.h>
 #include <stdlib.h>
 
-// The constants of the example's uniform source: Knuth's 64-bit linear
-// congruential generator (the ones MMIX uses), and the shift that takes the
-// state's top 53 bits, the standard conversion to a double in [0, 1).
-#define EXAMPLE_MULTIPLIER 6364136223846793005ULL
-#define EXAMPLE_INCREMENT 1442695040888963407ULL
-#define EXAMPLE_SHIFT 11
+/**
+ * Give the next number in [0, 1). The same start gives the same numbers on every machine.
+ */
+static double draw_uniform(void *state) {
+  uint64_t *place = state;
+  *place = (*place * 6364136223846793005U) + 1442695040888963407U;
+  uint64_t high_bits = *place >> 11;
+  return (double)high_bits / 9007199254740992.0;
+}
 
-// The state of the example's uniform source: the generator's current value.
-struct example_state {
-  uint64_t state;
-};
-
-/** Give the next number in [0, 1); the same seed gives the same numbers. */
-static double example_uniform(void *state) {
-  struct example_state *example = state;
-  example->state = example->state * EXAMPLE_MULTIPLIER + EXAMPLE_INCREMENT;
-  uint64_t top_bits = example->state >> EXAMPLE_SHIFT;
-  double uniform = (double)top_bits * 0x1.0p-53;
-  return uniform;
+/**
+ * Print four numbers behind a title.
+ */
+static void print_values(const char *title, const double *values) {
+  printf("%s: %.1f %.1f %.1f %.1f\n", title, values[0], values[1], values[2], values[3]);
 }
 
 int main(void) {
-  // A dropout over 4 features at rate 0.5: each training step drops about
-  // half of the values.
-  struct dropout *dropper = dropout_create(4, 0.5);
-  if (dropper == NULL) {
-    fprintf(stderr, "Failed to create the dropout.\n");
-    return EXIT_FAILURE;
-  }
-
-  // The seeded generator: the same seed gives the same draws, so the run
-  // repeats.
-  struct example_state lcg;
-  lcg.state = 42;
-
-  // The training forward: the dropped values become 0, and the kept ones
-  // carry 1 / (1 - 0.5) = 2.
   const double input[] = {1.0, 2.0, 3.0, 4.0};
-  double output[4];
-  if (dropout_forward(dropper, input, output, 1, example_uniform, &lcg) != 0) {
-    fprintf(stderr, "Failed to run the training forward.\n");
-    dropout_destroy(dropper);
-    return EXIT_FAILURE;
-  }
-  printf("training output: %.1f %.1f %.1f %.1f\n", output[0], output[1], output[2], output[3]);
-
-  // The backward applies the same mask to the gradient.
   const double d_output[] = {1.0, 1.0, 1.0, 1.0};
+  double output[4];
   double d_input[4];
-  if (dropout_backward(dropper, d_output, d_input, 1) != 0) {
-    fprintf(stderr, "Failed to run the training backward.\n");
-    dropout_destroy(dropper);
+  double evaluation[4];
+  uint64_t place = 42;
+
+  // Four values, and each one is dropped with a probability of 0.5.
+  struct dropout *dropout = dropout_create(4, 0.5);
+  int status = dropout_forward_training(dropout, input, output, draw_uniform, &place);
+  status += dropout_backward(dropout, d_output, d_input);
+  status += dropout_forward_evaluation(dropout, input, evaluation);
+  dropout_destroy(dropout);
+  if (status != 0) {
+    fprintf(stderr, "Error: there is no memory, or a pass was refused.\n");
     return EXIT_FAILURE;
   }
-  printf("training backward: %.1f %.1f %.1f %.1f\n", d_input[0], d_input[1], d_input[2], d_input[3]);
-
-  // At eval nothing is dropped, the forward is the identity, and no draw is
-  // made, so the generator may be NULL.
-  if (dropout_forward(dropper, input, output, 0, NULL, NULL) != 0) {
-    fprintf(stderr, "Failed to run the eval forward.\n");
-    dropout_destroy(dropper);
-    return EXIT_FAILURE;
-  }
-  printf("eval output: %.1f %.1f %.1f %.1f\n", output[0], output[1], output[2], output[3]);
-
-  dropout_destroy(dropper);
+  print_values("the output of the training", output);
+  print_values("the gradient of the input", d_input);
+  print_values("the output of the evaluation", evaluation);
   return EXIT_SUCCESS;
 }
 ```
@@ -155,9 +138,9 @@ int main(void) {
 It prints:
 
 ```text
-training output: 2.0 0.0 0.0 8.0
-training backward: 2.0 0.0 0.0 2.0
-eval output: 1.0 2.0 3.0 4.0
+the output of the training: 2.0 0.0 0.0 8.0
+the gradient of the input: 2.0 0.0 0.0 2.0
+the output of the evaluation: 1.0 2.0 3.0 4.0
 ```
 
 ### Compiling
@@ -174,15 +157,55 @@ Each function is described in [`include/dropout.h`](include/dropout.h).
 
 | Function | What it does |
 |---|---|
-| `struct dropout *dropout_create(int features, double rate)` | Creates a dropout over `features` features at the drop probability `rate`, in [0, 1); NULL for fewer than one feature, for a rate outside [0, 1), or when the memory is missing. |
+| `struct dropout *dropout_create(int features, double rate)` | Creates a dropout for `features` values, each of which is dropped with the probability `rate`, in `[0, 1)`. NULL for fewer than one feature, for another rate, or when the memory is missing. |
 | `void dropout_destroy(struct dropout *dropout)` | Frees a dropout; NULL does nothing. |
-| `int dropout_forward(struct dropout *dropout, const double *input, double *output, int is_training, double (*uniform)(void *state), void *state)` | The forward pass: during training, at a nonzero rate, it draws one value per feature from the caller's generator, keeps each element whose draw is at or above the rate, rescales the kept elements by 1 / (1 - rate), and caches the mask; at eval, or at rate 0, it copies the input and draws nothing, so the generator may be NULL then. Returns 0 on success, 1 on a NULL dropout, input or output, or on a NULL generator when it has to draw. |
-| `int dropout_backward(const struct dropout *dropout, const double *d_output, double *d_input, int is_training)` | The backward pass: applies the mask the latest forward cached, with the same scaling, to the gradient; at eval, or at rate 0, it copies `d_output`. It must follow the forward with the same `is_training`. Returns 0 on success, 1 on a NULL argument. |
+| `int dropout_forward_training(struct dropout *dropout, const double *input, double *output, double (*uniform)(void *state), void *state)` | The forward pass of the training. It draws one number per value, in their order, and keeps a value whose number isn't below the rate. With a rate of 0 it draws nothing, and the generator can be NULL. |
+| `int dropout_forward_evaluation(struct dropout *dropout, const double *input, double *output)` | The forward pass of the evaluation: the output is the input. |
+| `int dropout_backward(const struct dropout *dropout, const double *d_output, double *d_input)` | The gradient of the input. It belongs to the latest forward pass, whichever that was. |
+| `int dropout_features(const struct dropout *dropout)` | The number of values of a pass; 0 for a NULL dropout. |
+| `double dropout_rate(const struct dropout *dropout)` | The probability to drop a value; NaN for a NULL dropout, because 0 is a rate. |
 
-The dropout's state is public: `struct dropout` holds `int features`, `double rate` and
-`double *mask`, the kept-or-dropped mask of the latest forward, one value per feature. The mask is
-allocated at create time and overwritten by each training forward, so a training step allocates
-nothing.
+A function that returns an `int` status gives 0 when it did its work. It gives 1 and writes nothing
+into an array when:
+
+- a pointer is NULL where one is needed,
+- the two arrays of a pass share memory; the result can be the array of the values itself,
+- the generator gives a number outside of `[0, 1)`, or NaN; it isn't asked again then,
+- there was no forward pass before `dropout_backward()`, or the latest one was refused.
+
+Each thread needs a dropout of its own, because every forward pass writes into it what it did.
+
+## From version 2 to version 3
+
+The compiler reports each use of a field that is gone, and each call of a function that has another
+name or other arguments.
+
+| Version 2 | Version 3 |
+|---|---|
+| `dropout_forward(dropout, input, output, 1, uniform, state)` | `dropout_forward_training(dropout, input, output, uniform, state)` |
+| `dropout_forward(dropout, input, output, 0, uniform, state)` | `dropout_forward_evaluation(dropout, input, output)` |
+| `dropout_backward(dropout, d_output, d_input, is_training)` | `dropout_backward(dropout, d_output, d_input)`: the dropout knows its latest forward pass |
+| `dropout->features`, `dropout->rate` | `dropout_features(dropout)`, `dropout_rate(dropout)` |
+| `dropout->mask` | gone: a gradient of ones gives the scaled mask, as in the example |
+
+These calls answer otherwise:
+
+| Call | Version 2 | Version 3 |
+|---|---|---|
+| a training that drops a negative value | gave `-0.0` | gives `0.0`, also for its gradient |
+| a training that drops a value which is NaN or infinite | gave NaN | gives `0.0`, also for its gradient |
+| a training whose generator gives a number outside of `[0, 1)`, or NaN | took it as a draw | returns 1, and writes nothing |
+| a backward pass before the first forward pass, or after a refused one | gave zeros, or used an older mask | returns 1, and writes nothing |
+| a backward pass of the training after an evaluation | used the mask of the training before | gives the gradient of the evaluation, which is its latest forward pass |
+| a pass whose two arrays share a part of their memory | returned 0, mostly with wrong numbers | returns 1, and writes nothing. One array for both is allowed |
+
+For the same numbers of the generator, all other results have the same bits as in version 2.
+
+**The training takes a little longer,** because each call looks at its arrays, and at each random
+number. The forward pass takes 46 ns in place of 33 for 16 values, and 1.28 µs in place of 1.02 for
+512. The backward pass takes 9 ns in place of 6 for 16 values, and the same time for 512.
+
+Version 3 needs liballocator 2.3.0 or later.
 
 ## License
 

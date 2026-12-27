@@ -1,145 +1,60 @@
+/**
+ * @file allocation_unit_tests.c
+ * @brief The tests in which memory is missing.
+ */
+
 #include <stddef.h>
-#include <stdio.h>
 #include <stdlib.h>
+#include <allocator_counter.h>
 #include <test.h>
 #include "../include/dropout.h"
 #include "allocation_unit_tests.h"
+#include "test_memory.h"
 
 /**
- * Room for the name of a check: its text, and two numbers of up to 20 digits.
+ * How often a new dropout asks for memory: for itself, and for the mask.
  */
-#define NAME_SIZE 128
+#define REQUEST_COUNT 2
 
 /**
- * How a job can end.
+ * The most rounds of a job, above the number of requests.
  */
-enum job_result {
-  JOB_DONE,
-  JOB_REFUSED,
-  JOB_WRONG
-};
+#define MOST_ROUNDS 4
 
 /**
- * One job that allocates.
- */
-struct allocating_job {
-  /**
-   * What the job is, for the pass or fail line.
-   *
-   * @var const char *name.
-   */
-  const char *name;
-
-  /**
-   * Does the job, and frees everything. JOB_REFUSED says that memory was missing
-   * and that the library reported it as its header says.
-   *
-   * @var enum job_result (*run)(void).
-   */
-  enum job_result (*run)(void);
-
-  /**
-   * How often the job asks for memory.
-   *
-   * @var size_t call_count.
-   */
-  size_t call_count;
-};
-
-/**
- * A generator that always draws the same number.
+ * Create a dropout, and run all passes, which need no memory.
  *
- * @param void *state
- *   The number, a double.
+ * @param void *context
+ *   Not used.
  *
- * @return double
- *   The number.
- */
-static double draw_constant(void *state) {
-  const double *number = state;
-  return *number;
-}
-
-/**
- * Creates a dropout, and looks at the start of its mask.
- *
- * @return enum job_result
+ * @return enum allocator_job_result
  *   How the job ended.
  */
-static enum job_result create_dropout(void) {
+static enum allocator_job_result run_passes(void *context) {
+  (void)context;
   struct dropout *dropout = dropout_create(2, 0.5);
   if (dropout == NULL) {
-    return JOB_REFUSED;
+    return ALLOCATOR_JOB_FAILED;
   }
-  const double sum = dropout->mask[0] + dropout->mask[1];
+  static const double draws[] = {0.25, 0.75};
+  static const double input[] = {1.0, 2.0};
+  struct unit_test_planned_numbers planned = {.numbers = draws, .count = 2, .given_count = 0};
+  double output[2];
+  double d_input[2];
+  int status = dropout_forward_evaluation(dropout, input, output);
+  status += dropout_forward_training(dropout, input, output, unit_test_next_number, &planned);
+  status += dropout_backward(dropout, input, d_input);
   dropout_destroy(dropout);
-  return (sum == 0.0) ? JOB_DONE : JOB_WRONG;
-}
-
-/**
- * Creates a dropout, and makes one forward and one backward pass, which need no
- * memory.
- *
- * @return enum job_result
- *   How the job ended.
- */
-static enum job_result make_passes(void) {
-  struct dropout *dropout = dropout_create(2, 0.5);
-  if (dropout == NULL) {
-    return JOB_REFUSED;
-  }
-  const double values[] = {1.0, 2.0};
-  double results[] = {0.0, 0.0};
-  double draw = 0.75;
-  int status = dropout_forward(dropout, values, results, 1, draw_constant, &draw);
-  status += dropout_backward(dropout, values, results, 1);
-  dropout_destroy(dropout);
-  return (status == 0) ? JOB_DONE : JOB_WRONG;
-}
-
-/**
- * Does one job with enough memory, and then with each of its allocations failing:
- * first only that one, and then all from that one on.
- *
- * @param const struct allocating_job *job
- *   The job.
- * @param struct allocator_counter *counter
- *   The counter behind the allocator. It has no block now.
- *
- * @return int
- *   The number of failures: 0 or 1.
- */
-static int check_job(const struct allocating_job *job, struct allocator_counter *counter) {
-  const size_t earlier_call_count = allocator_counter_calls(counter);
-  const enum job_result result = job->run();
-  const size_t call_count = allocator_counter_calls(counter) - earlier_call_count;
-  int is_right = (result == JOB_DONE && call_count == job->call_count);
-  for (size_t i = 1; i <= call_count; i++) {
-    allocator_counter_fail_once(counter, i);
-    const enum job_result result_of_one = job->run();
-    allocator_counter_fail_from(counter, i);
-    const enum job_result result_of_all = job->run();
-    allocator_counter_fail_none(counter);
-    const size_t block_count = allocator_counter_blocks(counter);
-    if (result_of_one != JOB_REFUSED || result_of_all != JOB_REFUSED || block_count != 0) {
-      printf("  Allocation %zu fails: results %d and %d, and %zu blocks are left.\n", i, (int)result_of_one, (int)result_of_all, block_count);
-      is_right = 0;
-    }
-  }
-  char name[NAME_SIZE];
-  snprintf(name, sizeof(name), "it asks for memory %zu times (%zu), and reports each failure", job->call_count, call_count);
-  return unit_test_report(job->name, is_right, name);
+  int is_output_right = output[0] == 0.0 && output[1] == 4.0;
+  int is_gradient_right = d_input[0] == 0.0 && d_input[1] == 4.0;
+  return (status == 0 && is_output_right == 1 && is_gradient_right == 1) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
 }
 
 /** {@inheritdoc} */
-int run_allocation_unit_tests(struct allocator_counter *counter) {
-  const struct allocating_job jobs[] = {
-    {"dropout_create()", create_dropout, 2},
-    {"dropout_create() and a training step", make_passes, 2}
-  };
-  int failure_count = 0;
-  for (size_t i = 0; i < sizeof(jobs) / sizeof(jobs[0]); i++) {
-    failure_count += check_job(&jobs[i], counter);
-  }
+int run_allocation_unit_tests(void) {
+  struct allocator_counter *counter = test_memory_counter();
+  struct allocator_counter_report report = allocator_counter_fail_each(counter, run_passes, NULL, MOST_ROUNDS);
+  int failure_count = unit_test_report("dropout_create() and all passes", report.failed_count == REQUEST_COUNT, "ask for memory two times");
+  failure_count += unit_test_report("dropout_create()", report.wrong_count == 0, "says when memory is missing, and leaves no block");
   return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

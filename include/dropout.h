@@ -6,6 +6,32 @@
  * It follows section 4 of Srivastava et al., with the scaling of their section
  * 10. A transformer uses it as section 5.4 of Vaswani et al. says.
  *
+ * In the training, each value has its own random number u_i. With the rate, the
+ * probability to drop a value:
+ *
+ * Formula: y_i = x_i / (1 - rate)   when u_i >= rate: the value is kept
+ * Formula: y_i = 0.0                when u_i < rate: the value is dropped
+ *
+ * So the expected value of each y_i is x_i. In the evaluation, and with a rate of 0,
+ * nothing is dropped and nothing is drawn:
+ *
+ * Formula: y_i = x_i
+ *
+ * The output is linear in the input. So the gradient goes the same way: that of a kept
+ * value is divided by 1 - rate, and that of a dropped one is 0.0.
+ *
+ * A dropped value gives 0.0 also when it is NaN or infinite. A kept one gives what the
+ * formula gives: NaN stays NaN, and a value above DBL_MAX * (1 - rate) becomes infinite.
+ *
+ * A function that returns a status gives 0 when it did its work, and 1 when it refuses the
+ * call: a pointer is NULL where one is needed, two arrays of the call share memory, or a
+ * reason that stands at the function. It writes nothing into an array then. One case of
+ * shared memory is no mistake: the result can be the array of the values itself. And without
+ * a generator, only a training with a rate above 0 is refused.
+ *
+ * Each thread needs a dropout of its own: every forward pass writes into it what it did, also
+ * that of the evaluation. dropout_backward() only reads it.
+ *
  * @see https://jmlr.org/papers/v15/srivastava14a.html
  *   Srivastava, N., Hinton, G., Krizhevsky, A., Sutskever, I. and Salakhutdinov,
  *   R. (2014). Dropout: A Simple Way to Prevent Neural Networks from
@@ -18,147 +44,131 @@
 #define DROPOUT_H
 
 /**
- * Dropout structure definition.
+ * A dropout: its number of features, its rate, and what its latest forward pass dropped.
  *
- * Dropout zeroes random elements of a vector during training and rescales
- * the rest, so the expected value of every element stays the same:
+ * That is the vector r of section 4 of Srivastava et al., one value per feature. Their p is
+ * the probability to keep a value, so it is 1 - rate here. Their section 4 multiplies the
+ * weights by p after the training. Section 10 names the other way, which is this one: 1 / p
+ * during the training, and nothing after it. It is often called inverted dropout.
  *
- * Formula: y_i = x_i * mask_i / (1 - rate)   (training)
- * Formula: y_i = x_i                         (eval, or rate = 0)
- *
- * where mask_i is 1 when the element is kept and 0 when it is dropped; an
- * element is kept when the caller's generator draws a value u >= rate, so
- * each element is kept with probability 1 - rate. At eval (is_training = 0)
- * or at rate = 0 the forward is the identity and draws nothing from the
- * generator.
- *
- * The mask of the latest forward is cached in the block, allocated at create
- * time, so a training step allocates nothing; the backward applies the same
- * scaling and must follow the forward with the same is_training.
- *
- * The mask is the vector r of section 4 of Srivastava et al. Their p is the
- * probability to keep an element, so it is 1 - rate here. Their section 4
- * multiplies the weights by p after the training. Section 10 names the other
- * way, which is this one: 1 / p during the training, and nothing after it. It
- * is often called inverted dropout.
+ * dropout_create() asks for all memory, so no pass needs any.
  *
  * @see https://jmlr.org/papers/v15/srivastava14a.html
  *   Srivastava et al., 2014, sections 4 and 10.
  */
-struct dropout {
-
-  /**
-   * The number of features the dropout spans.
-   *
-   * @var int features.
-   */
-  int features;
-
-  /**
-   * The dropout rate: the probability an element is dropped, in [0, 1).
-   *
-   * @var double rate.
-   */
-  double rate;
-
-  /**
-   * The kept-or-dropped mask of the latest forward, one value per feature.
-   *
-   * @var double *mask.
-   */
-  double *mask;
-};
+struct dropout;
 
 /**
- * Create a new dropout over the given number of features.
- *
- * The rate is the probability an element is dropped and must be in [0, 1):
- * a rate of 1 would divide by 1 - rate = 0. The mask buffer is allocated here,
- * so the forward and the backward allocate nothing.
+ * Create a new dropout.
  *
  * @param int features
- *   The number of features dropped independently.
+ *   The number of values of a pass. Each one is dropped or kept for itself.
  * @param double rate
- *   The probability an element is dropped, in [0, 1).
+ *   The probability to drop a value, in [0, 1). A rate of 1 would divide by 0.
  *
  * @return struct dropout*
  *   The new dropout, which dropout_destroy() frees. NULL for fewer than one
- *   feature, for a rate outside [0, 1), or when the memory is missing.
+ *   feature, for a rate outside of [0, 1), or when the memory is missing.
  */
 struct dropout *dropout_create(int features, double rate);
 
 /**
- * Free the memory associated to a dropout.
- *
- * NULL-safe: destroying a NULL pointer does nothing.
+ * Free a dropout.
  *
  * @param struct dropout *dropout
- *   The dropout to free; NULL is allowed.
+ *   The dropout. NULL does nothing.
  */
 void dropout_destroy(struct dropout *dropout);
 
 /**
- * Forward pass: drop elements during training, identity otherwise.
+ * Give the number of features.
  *
- * Formula: y_i = x_i * mask_i / (1 - rate)   (training, rate > 0)
- * Formula: y_i = x_i                         (eval, or rate = 0)
- *
- * The mask is drawn from the caller's generator, one draw per feature in
- * order: element i is kept when the draw u satisfies u >= rate. At eval
- * (is_training = 0) or at rate = 0 the function writes the input into the
- * output and draws nothing, so the generator may be NULL then; whenever it
- * draws, the generator must not be NULL. The mask of this call is cached for
- * the backward.
- *
- * @param struct dropout *dropout
+ * @param const struct dropout *dropout
  *   The dropout.
- * @param const double *input
- *   The input vector, features values.
- * @param double *output
- *   The output buffer, features values; overwritten.
- * @param int is_training
- *   Non-zero during training, zero at eval.
- * @param double (*uniform)(void *state)
- *   The caller's generator: a value in [0, 1); must not be NULL when the
- *   call draws.
- * @param void *state
- *   The caller's generator state, passed back unchanged; NULL allowed.
  *
  * @return int
- *   0 on success. 1 when the dropout, the input or the output is NULL, or when
- *   the generator is NULL and the call has to draw. Nothing changes then.
- *
- * @see dropout_backward
+ *   The number of features; 0 without a dropout.
  */
-int dropout_forward(struct dropout *dropout, const double *input, double *output, int is_training, double (*uniform)(void *state), void *state);
+int dropout_features(const struct dropout *dropout);
 
 /**
- * Backward pass: the gradients of the dropout.
+ * Give the rate.
  *
- * The dropout is linear in its input, so its gradient is the same scaling
- * the forward applied, through the mask of the latest forward:
+ * @param const struct dropout *dropout
+ *   The dropout.
  *
- * Formula: d_input_i = d_output_i * mask_i / (1 - rate)   (training, rate > 0)
- * Formula: d_input_i = d_output_i                         (eval, or rate = 0)
+ * @return double
+ *   The probability to drop a value; NaN without a dropout, because 0 is a rate.
+ */
+double dropout_rate(const struct dropout *dropout);
+
+/**
+ * Do the forward pass of the training: drop random values, and scale the others up.
  *
- * It must follow the forward with the same is_training: the mask is the one
- * that forward drew. So the gradient goes only through the elements that were
- * kept, as section 4 of Srivastava et al. says.
+ * It draws one number per feature, in their order, and before it writes the first value. So
+ * the same numbers give the same output. With a rate of 0 it draws nothing.
+ *
+ * After a refused call there is no forward pass for dropout_backward().
+ *
+ * @param struct dropout *dropout
+ *   The dropout. It remembers which values were dropped.
+ * @param const double *input
+ *   The input, one value per feature.
+ * @param double *output
+ *   The place for the output, one value per feature. The input's own array is allowed.
+ * @param double (*uniform)(void *state)
+ *   The caller's generator, which gives numbers in [0, 1). NULL is allowed with a rate of 0
+ *   only.
+ * @param void *state
+ *   The state of the generator, which gets it with each call. The library doesn't look at
+ *   it, so NULL is allowed.
+ *
+ * @return int
+ *   0 on success; 1 when the call is refused, also because the generator gave a number
+ *   outside of [0, 1) or NaN. The generator isn't asked again then.
+ *
+ * @see dropout_backward()
+ */
+int dropout_forward_training(struct dropout *dropout, const double *input, double *output, double (*uniform)(void *state), void *state);
+
+/**
+ * Do the forward pass of the evaluation: hand the input on as it is.
+ *
+ * After a refused call there is no forward pass for dropout_backward().
+ *
+ * @param struct dropout *dropout
+ *   The dropout. It remembers that nothing was dropped.
+ * @param const double *input
+ *   The input, one value per feature.
+ * @param double *output
+ *   The place for the output, one value per feature. The input's own array is allowed.
+ *
+ * @return int
+ *   0 on success; 1 when the call is refused.
+ *
+ * @see dropout_backward()
+ */
+int dropout_forward_evaluation(struct dropout *dropout, const double *input, double *output);
+
+/**
+ * Do the backward pass: calculate the gradient of the input.
+ *
+ * It belongs to the latest forward pass, whichever that was. So a program that evaluates
+ * between the two passes of a training step gets the gradient of the evaluation. Several
+ * backward passes after one forward pass are allowed.
  *
  * @param const struct dropout *dropout
  *   The dropout.
  * @param const double *d_output
- *   The gradient of the loss with respect to the output, features values.
+ *   The gradient of the loss with respect to the output, one value per feature.
  * @param double *d_input
- *   The gradient buffer for the input, features values; overwritten.
- * @param int is_training
- *   Non-zero during training, zero at eval; the same as the forward's.
+ *   The place for the gradient with respect to the input, one value per feature. The array
+ *   of d_output is allowed.
  *
  * @return int
- *   0 on success, 1 when one of the three pointers is NULL. Nothing changes then.
- *
- * @see dropout_forward
+ *   0 on success; 1 when the call is refused, also because there was no forward pass, or
+ *   the latest one was refused.
  */
-int dropout_backward(const struct dropout *dropout, const double *d_output, double *d_input, int is_training);
+int dropout_backward(const struct dropout *dropout, const double *d_output, double *d_input);
 
 #endif // DROPOUT_H
