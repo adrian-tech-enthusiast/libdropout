@@ -5,7 +5,9 @@
 
 #include <float.h>
 #include <limits.h>
+#include <math.h>
 #include <stddef.h>
+#include <string.h>
 #include <allocator.h>
 #include "../include/dropout.h"
 
@@ -17,21 +19,76 @@ _Static_assert(INT_MAX == 2147483647, "libdropout needs an int of 32 bits: it co
 _Static_assert(DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "libdropout needs the usual double of 64 bits (IEEE 754): its results depend on how that rounds");
 
 /**
- * Tell whether a rate is in [0, 1). A rate of 1 would divide by 1 - rate = 0.
+ * What the latest forward pass did, which the backward pass follows.
+ */
+enum latest_pass {
+
+  /**
+   * There was none, or it was refused.
+   */
+  LATEST_PASS_MISSING = 0,
+
+  /**
+   * It handed its input on as it was.
+   */
+  LATEST_PASS_UNCHANGED,
+
+  /**
+   * It dropped the values that the mask doesn't keep.
+   */
+  LATEST_PASS_MASKED,
+};
+
+/** {@inheritdoc} */
+struct dropout {
+
+  /**
+   * The number of values of a pass.
+   *
+   * @var int features.
+   */
+  int features;
+
+  /**
+   * The probability to drop a value, in [0, 1).
+   *
+   * @var double rate.
+   */
+  double rate;
+
+  /**
+   * What the latest forward pass did.
+   *
+   * @var enum latest_pass latest_pass.
+   */
+  enum latest_pass latest_pass;
+
+  /**
+   * One number per feature: 1 when the value is kept, 0 when it is dropped. It is filled
+   * when latest_pass is LATEST_PASS_MASKED.
+   *
+   * @var double *mask.
+   */
+  double *mask;
+};
+
+/**
+ * Tell whether a number is in [0, 1), as a rate and a random number have to be. NaN fails
+ * both comparisons.
  *
- * @param double rate
- *   The rate.
+ * @param double number
+ *   The number.
  *
  * @return int
- *   1 when it is; otherwise 0, also for NaN.
+ *   1 when it is; otherwise 0.
  */
-static int is_rate_valid(double rate) {
-  return rate >= 0.0 && rate < 1.0;
+static int is_below_one(double number) {
+  return number >= 0.0 && number < 1.0;
 }
 
 /** {@inheritdoc} */
 struct dropout *dropout_create(int features, double rate) {
-  if (features <= 0 || !is_rate_valid(rate)) {
+  if (features <= 0 || !is_below_one(rate)) {
     return NULL;
   }
   struct dropout *dropout = allocator_allocate(1, sizeof(*dropout));
@@ -39,16 +96,14 @@ struct dropout *dropout_create(int features, double rate) {
     return NULL;
   }
   // The allocator refuses a size that no size_t can hold.
-  dropout->mask = allocator_allocate((size_t)features, sizeof(double));
+  dropout->mask = allocator_allocate_zeroed((size_t)features, sizeof(double));
   if (dropout->mask == NULL) {
     allocator_free(dropout);
     return NULL;
   }
   dropout->features = features;
   dropout->rate = rate;
-  for (int i = 0; i < features; i++) {
-    dropout->mask[i] = 0.0;
-  }
+  dropout->latest_pass = LATEST_PASS_MISSING;
   return dropout;
 }
 
@@ -61,36 +116,54 @@ void dropout_destroy(struct dropout *dropout) {
   allocator_free(dropout);
 }
 
-/**
- * Tell whether a pass drops values. The evaluation doesn't, and neither does a rate of 0: such
- * a pass hands every value on as it is.
- *
- * @param const struct dropout *dropout
- *   The dropout.
- * @param int is_training
- *   0 for the evaluation; any other number for the training.
- *
- * @return int
- *   1 when it does; otherwise 0.
- */
-static int drops_values(const struct dropout *dropout, int is_training) {
-  return is_training != 0 && dropout->rate != 0.0;
+/** {@inheritdoc} */
+int dropout_features(const struct dropout *dropout) {
+  return (dropout == NULL) ? 0 : dropout->features;
+}
+
+/** {@inheritdoc} */
+double dropout_rate(const struct dropout *dropout) {
+  if (dropout == NULL) {
+    return NAN;
+  }
+  return dropout->rate;
 }
 
 /**
- * Copy the values of one array to another one.
+ * Tell whether a pass can read one array and write the other one. Both are there, and they
+ * share no memory, or they are the same array: each result needs only the value in its own
+ * place.
  *
- * @param const double *from
- *   The values.
- * @param double *to
- *   The place for the copies.
- * @param int count
- *   The number of values.
+ * @param const struct dropout *dropout
+ *   The dropout, for the size of the arrays.
+ * @param const double *values
+ *   The values that the pass reads.
+ * @param const double *results
+ *   The place for its results.
+ *
+ * @return int
+ *   1 when it can; otherwise 0.
  */
-static void copy_values(const double *from, double *to, int count) {
-  for (int i = 0; i < count; i++) {
-    to[i] = from[i];
+static int are_arrays_allowed(const struct dropout *dropout, const double *values, const double *results) {
+  if (values == NULL || results == NULL) {
+    return 0;
   }
+  size_t size = (size_t)dropout->features * sizeof(double);
+  return values == results || !allocator_blocks_overlap(values, size, results, size);
+}
+
+/**
+ * Copy one value per feature. Both arrays can be the same one.
+ *
+ * @param const struct dropout *dropout
+ *   The dropout.
+ * @param const double *values
+ *   The values.
+ * @param double *results
+ *   The place for the copies.
+ */
+static void copy_values(const struct dropout *dropout, const double *values, double *results) {
+  memmove(results, values, (size_t)dropout->features * sizeof(double));
 }
 
 /**
@@ -100,28 +173,34 @@ static void copy_values(const double *from, double *to, int count) {
  * @param struct dropout *dropout
  *   The dropout, whose mask is written.
  * @param double (*uniform)(void *state)
- *   The caller's generator, which gives numbers in [0, 1).
+ *   The caller's generator.
  * @param void *state
  *   The state of the generator.
+ *
+ * @return int
+ *   0 on success; 1 when the generator gave a number outside of [0, 1).
  *
  * @see https://jmlr.org/papers/v15/srivastava14a.html
  *   Srivastava et al., 2014, section 4.
  */
-static void draw_mask(struct dropout *dropout, double (*uniform)(void *state), void *state) {
+static int draw_mask(struct dropout *dropout, double (*uniform)(void *state), void *state) {
   for (int i = 0; i < dropout->features; i++) {
     double draw = uniform(state);
+    if (!is_below_one(draw)) {
+      return 1;
+    }
     dropout->mask[i] = (draw >= dropout->rate) ? 1.0 : 0.0;
   }
+  return 0;
 }
 
 /**
  * Drop the values that the mask doesn't keep, and scale the others up, so that the expected
- * value of each one stays the same.
- *
- * Both passes need it: the output is linear in the input, so the gradient takes the same way.
+ * value of each one stays the same. Both passes need it, because the output is linear in the
+ * input.
  *
  * @param const struct dropout *dropout
- *   The dropout, with the mask of the latest forward pass.
+ *   The dropout, with a mask.
  * @param const double *values
  *   The values, one per feature.
  * @param double *results
@@ -133,37 +212,61 @@ static void draw_mask(struct dropout *dropout, double (*uniform)(void *state), v
 static void scale_kept_values(const struct dropout *dropout, const double *values, double *results) {
   double scale = 1.0 / (1.0 - dropout->rate);
   for (int i = 0; i < dropout->features; i++) {
-    double kept = values[i] * dropout->mask[i];
+    double value = values[i];
+    // Not a product with the mask: 0 times infinity is NaN, and a dropped value is 0.
+    double kept = (dropout->mask[i] == 1.0) ? value : 0.0;
     results[i] = kept * scale;
   }
 }
 
 /** {@inheritdoc} */
-int dropout_forward(struct dropout *dropout, const double *input, double *output, int is_training, double (*uniform)(void *state), void *state) {
-  if (dropout == NULL || input == NULL || output == NULL) {
+int dropout_forward_training(struct dropout *dropout, const double *input, double *output, double (*uniform)(void *state), void *state) {
+  if (dropout == NULL) {
     return 1;
   }
-  if (!drops_values(dropout, is_training)) {
-    copy_values(input, output, dropout->features);
-    return 0;
+  if (dropout->rate == 0.0) {
+    return dropout_forward_evaluation(dropout, input, output);
   }
-  if (uniform == NULL) {
+  // Each refusal leaves this behind, so no backward pass can follow the pass before.
+  dropout->latest_pass = LATEST_PASS_MISSING;
+  if (uniform == NULL || !are_arrays_allowed(dropout, input, output)) {
     return 1;
   }
-  draw_mask(dropout, uniform, state);
+  if (draw_mask(dropout, uniform, state) != 0) {
+    return 1;
+  }
   scale_kept_values(dropout, input, output);
+  dropout->latest_pass = LATEST_PASS_MASKED;
   return 0;
 }
 
 /** {@inheritdoc} */
-int dropout_backward(const struct dropout *dropout, const double *d_output, double *d_input, int is_training) {
-  if (dropout == NULL || d_output == NULL || d_input == NULL) {
+int dropout_forward_evaluation(struct dropout *dropout, const double *input, double *output) {
+  if (dropout == NULL) {
     return 1;
   }
-  if (!drops_values(dropout, is_training)) {
-    copy_values(d_output, d_input, dropout->features);
-    return 0;
+  // A refusal leaves this behind, so no backward pass can follow the pass before.
+  dropout->latest_pass = LATEST_PASS_MISSING;
+  if (!are_arrays_allowed(dropout, input, output)) {
+    return 1;
   }
-  scale_kept_values(dropout, d_output, d_input);
+  copy_values(dropout, input, output);
+  dropout->latest_pass = LATEST_PASS_UNCHANGED;
+  return 0;
+}
+
+/** {@inheritdoc} */
+int dropout_backward(const struct dropout *dropout, const double *d_output, double *d_input) {
+  if (dropout == NULL || dropout->latest_pass == LATEST_PASS_MISSING) {
+    return 1;
+  }
+  if (!are_arrays_allowed(dropout, d_output, d_input)) {
+    return 1;
+  }
+  if (dropout->latest_pass == LATEST_PASS_MASKED) {
+    scale_kept_values(dropout, d_output, d_input);
+  } else {
+    copy_values(dropout, d_output, d_input);
+  }
   return 0;
 }
