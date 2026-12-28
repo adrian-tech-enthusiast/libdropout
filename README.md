@@ -98,10 +98,10 @@ bits without the option, because it adds no product to another number.
 It runs a training step with its backward pass, and then an evaluation:
 
 ```c
-#include <dropout.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <dropout.h>
 
 /**
  * Give the next number in [0, 1). The same start gives the same numbers on every machine.
