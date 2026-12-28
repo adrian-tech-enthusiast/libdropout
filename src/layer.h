@@ -13,8 +13,6 @@
 #ifndef LAYER_H
 #define LAYER_H
 
-#include "../include/dropout.h"
-
 /**
  * What the latest forward pass did, which the backward pass follows.
  */
@@ -63,12 +61,14 @@ struct dropout {
   enum latest_pass latest_pass;
 
   /**
-   * One number per feature: 1 when the value is kept, 0 when it is dropped. It is filled
-   * when latest_pass is LATEST_PASS_MASKED.
+   * One number per feature: 1 when the value is kept, 0 when it is dropped. Nothing is in it
+   * before latest_pass is LATEST_PASS_MASKED.
    *
-   * @var double *mask.
+   * A byte is enough, and the passes over many values are faster with it than with a double.
+   *
+   * @var unsigned char *mask.
    */
-  double *mask;
+  unsigned char *mask;
 };
 
 #endif // LAYER_H
