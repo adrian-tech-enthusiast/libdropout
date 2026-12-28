@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stddef.h>
 #include <allocator.h>
+#include <num.h>
 #include "../include/dropout.h"
 #include "layer.h"
 
@@ -20,7 +21,7 @@ _Static_assert(DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "libdropout needs the 
 
 /** {@inheritdoc} */
 struct dropout* dropout_create(int features, double rate) {
-  if (features <= 0 || !dropout_internal_is_below_one(rate)) {
+  if (features <= 0 || !num_is_probability_below_one(rate)) {
     return NULL;
   }
   struct dropout *dropout = allocator_allocate(1, sizeof(*dropout));

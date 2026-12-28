@@ -70,18 +70,4 @@ struct dropout {
   double *mask;
 };
 
-/**
- * Tell whether a number is in [0, 1), as a rate and a random number have to be. NaN fails
- * both comparisons. It stands here for speed: a training asks it for every value.
- *
- * @param double number
- *   The number.
- *
- * @return int
- *   1 when it is; otherwise 0.
- */
-static inline int dropout_internal_is_below_one(double number) {
-  return number >= 0.0 && number < 1.0;
-}
-
 #endif // LAYER_H
