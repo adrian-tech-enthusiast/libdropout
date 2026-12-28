@@ -15,8 +15,9 @@
  * Formula: y_i = x_i * (1 / (1 - rate))   when u_i >= rate: the value is kept
  * Formula: y_i = 0.0                      when u_i < rate: the value is dropped
  *
- * So the expected value of each y_i is x_i. The factor is calculated once for all values, and
- * the last digit of y_i can differ from that of x_i / (1 - rate).
+ * So the expected value of each y_i is x_i, up to the rounding of the factor: for a rate of 2^-54
+ * or less, the factor is exactly 1. It is calculated once for all values, and the last digit of
+ * y_i can differ from that of x_i / (1 - rate).
  *
  * In the evaluation, and with a rate of 0, nothing is dropped and nothing is drawn:
  *
@@ -26,7 +27,9 @@
  * value is multiplied by the same factor, and that of a dropped one is 0.0.
  *
  * A dropped value gives 0.0 also when it is NaN or infinite. A kept one gives what the
- * formula gives: NaN stays NaN, and a value above DBL_MAX * (1 - rate) becomes infinite.
+ * formula gives: NaN stays NaN, and a value above about DBL_MAX * (1 - rate) becomes infinite.
+ * The factor is rounded, so the last value that stays finite can be a number or two beside this
+ * border.
  *
  * A function that returns a status gives 0 when it did its work, and 1 when it refuses the
  * call: a pointer is NULL where one is needed, two arrays of the call share memory, or a
