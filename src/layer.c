@@ -28,6 +28,7 @@ struct dropout* dropout_create(int features, double rate) {
   if (dropout == NULL) {
     return NULL;
   }
+
   // The allocator refuses a size that no size_t can hold.
   dropout->mask = allocator_allocate_zeroed((size_t)features, sizeof(double));
   if (dropout->mask == NULL) {

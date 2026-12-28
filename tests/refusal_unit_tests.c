@@ -90,12 +90,12 @@ static const struct creation creations[] = {
  */
 static int check_creation(const struct creation *test) {
   struct dropout *dropout = dropout_create(test->features, test->rate);
-  int is_refused = dropout == NULL;
+  int is_refused = (dropout == NULL);
   int features = dropout_features(dropout);
   double rate = dropout_rate(dropout);
   dropout_destroy(dropout);
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "dropout_create() with %s", test->name);  // The room is enough for each name.
+  (void)snprintf(name, sizeof(name), "dropout_create() with %s", test->name); // The room is enough for each name.
   int failure_count = unit_test_report(name, is_refused == test->is_refused, (test->is_refused != 0) ? "is refused" : "gives a dropout");
   int expected_features = (test->is_refused != 0) ? 0 : test->features;
   double expected_rate = (test->is_refused != 0) ? (double)NAN : test->rate;
@@ -382,7 +382,7 @@ static int check_wrong_draw(double number, size_t place) {
   int backward_status = dropout_backward(dropout, values, output);
   dropout_destroy(dropout);
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "draw %zu of %g", place + 1, number);  // The room is enough for each number.
+  (void)snprintf(name, sizeof(name), "draw %zu of %g", place + 1, number); // The room is enough for each number.
   int failure_count = unit_test_report(name, status == 0 && wrong_status == 1, "is refused");
   size_t change_count = unit_test_count_changes(results, FEATURES, sizeof(double));
   failure_count += unit_test_report(name, change_count == 0, "writes nothing");

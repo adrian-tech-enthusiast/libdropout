@@ -83,6 +83,7 @@ static void scale_kept_values(const struct dropout *dropout, const double *value
   double scale = 1.0 / (1.0 - dropout->rate);
   for (int i = 0; i < dropout->features; i++) {
     double value = values[i];
+
     // Not a product with the mask: 0 times infinity is NaN, and a dropped value is 0.
     double kept = (dropout->mask[i] == 1.0) ? value : 0.0;
     results[i] = kept * scale;
@@ -97,6 +98,7 @@ int dropout_forward_training(struct dropout *dropout, const double *input, doubl
   if (dropout->rate == 0.0) {
     return dropout_forward_evaluation(dropout, input, output);
   }
+
   // Each refusal leaves this behind, so no backward pass can follow the pass before.
   dropout->latest_pass = LATEST_PASS_MISSING;
   if (uniform == NULL || !are_arrays_allowed(dropout, input, output)) {
@@ -115,6 +117,7 @@ int dropout_forward_evaluation(struct dropout *dropout, const double *input, dou
   if (dropout == NULL) {
     return 1;
   }
+
   // A refusal leaves this behind, so no backward pass can follow the pass before.
   dropout->latest_pass = LATEST_PASS_MISSING;
   if (!are_arrays_allowed(dropout, input, output)) {

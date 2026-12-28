@@ -123,11 +123,11 @@ static int check_training(const struct training *test) {
     return unit_test_report(test->name, 0, "is taken by both passes");
   }
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%s: the output", test->name);  // The room is enough for each name.
+  (void)snprintf(name, sizeof(name), "%s: the output", test->name); // The room is enough for each name.
   int failure_count = unit_test_identical(name, output, test->output, FEATURES);
-  (void)snprintf(name, sizeof(name), "%s: the gradient of the input", test->name);  // The room is enough for each name.
+  (void)snprintf(name, sizeof(name), "%s: the gradient of the input", test->name); // The room is enough for each name.
   failure_count += unit_test_identical(name, d_input, test->d_input, FEATURES);
-  (void)snprintf(name, sizeof(name), "%s: the gradient of a second backward pass", test->name);  // The room is enough for each name.
+  (void)snprintf(name, sizeof(name), "%s: the gradient of a second backward pass", test->name); // The room is enough for each name.
   failure_count += unit_test_identical(name, second_d_input, test->d_input, FEATURES);
   return failure_count + unit_test_report(test->name, planned.given_count == FEATURES, "draws one number for each value");
 }
@@ -149,12 +149,12 @@ static int check_training(const struct training *test) {
  */
 static int check_unchanged(const char *subject, const struct dropout *dropout, const double *input, const double *output) {
   char name[NAME_SIZE];
-  (void)snprintf(name, sizeof(name), "%s: the output is the input", subject);  // The room is enough for each name.
+  (void)snprintf(name, sizeof(name), "%s: the output is the input", subject); // The room is enough for each name.
   int failure_count = unit_test_identical(name, output, input, FEATURES);
   double d_input[FEATURES] = {99.0, 99.0, 99.0, 99.0, 99.0};
   int status = dropout_backward(dropout, input, d_input);
   failure_count += unit_test_report(subject, status == 0, "can be followed by a backward pass");
-  (void)snprintf(name, sizeof(name), "%s: the gradient is handed on", subject);  // The room is enough for each name.
+  (void)snprintf(name, sizeof(name), "%s: the gradient is handed on", subject); // The room is enough for each name.
   return failure_count + unit_test_identical(name, d_input, input, FEATURES);
 }
 
@@ -251,6 +251,7 @@ static int check_differences(void) {
     input[i] = value;
     differences[i] = (above - below) / (2.0 * STEP);
   }
+
   // The draws 0.31, 0.3 and 0.9 keep their values.
   double scale = 1.0 / 0.7;
   const double expected[FEATURES] = {0.0, -6.0 * scale, 7.0 * scale, 0.0, 9.0 * scale};

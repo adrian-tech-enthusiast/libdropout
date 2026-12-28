@@ -2,6 +2,7 @@
  * @file refusal_unit_tests.h
  * @brief The tests of what the functions refuse.
  */
+
 #ifndef REFUSAL_UNIT_TESTS_H
 #define REFUSAL_UNIT_TESTS_H
 
