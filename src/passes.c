@@ -8,8 +8,8 @@
  */
 
 #include <stddef.h>
-#include <string.h>
 #include <allocator.h>
+#include <num.h>
 #include "../include/dropout.h"
 #include "layer.h"
 
@@ -37,20 +37,6 @@ static int are_arrays_allowed(const struct dropout *dropout, const double *value
 }
 
 /**
- * Copy one value per feature. Both arrays can be the same one.
- *
- * @param const struct dropout *dropout
- *   The dropout.
- * @param const double *values
- *   The values.
- * @param double *results
- *   The place for the copies.
- */
-static void copy_values(const struct dropout *dropout, const double *values, double *results) {
-  memmove(results, values, (size_t)dropout->features * sizeof(double));
-}
-
-/**
  * Draw a new mask, one number per feature and in their order. A value is kept when its number
  * isn't below the rate.
  *
@@ -70,7 +56,7 @@ static void copy_values(const struct dropout *dropout, const double *values, dou
 static int draw_mask(struct dropout *dropout, dropout_uniform_function uniform, void *state) {
   for (int i = 0; i < dropout->features; i++) {
     double draw = uniform(state);
-    if (!dropout_internal_is_below_one(draw)) {
+    if (!num_is_probability_below_one(draw)) {
       return 1;
     }
     dropout->mask[i] = (draw >= dropout->rate) ? 1.0 : 0.0;
@@ -134,7 +120,7 @@ int dropout_forward_evaluation(struct dropout *dropout, const double *input, dou
   if (!are_arrays_allowed(dropout, input, output)) {
     return 1;
   }
-  copy_values(dropout, input, output);
+  num_copy(input, output, (size_t)dropout->features);
   dropout->latest_pass = LATEST_PASS_UNCHANGED;
   return 0;
 }
@@ -150,7 +136,7 @@ int dropout_backward(const struct dropout *dropout, const double *d_output, doub
   if (dropout->latest_pass == LATEST_PASS_MASKED) {
     scale_kept_values(dropout, d_output, d_input);
   } else {
-    copy_values(dropout, d_output, d_input);
+    num_copy(d_output, d_input, (size_t)dropout->features);
   }
   return 0;
 }

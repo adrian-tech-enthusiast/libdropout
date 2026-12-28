@@ -49,7 +49,14 @@ You need a C compiler, such as `gcc` or `clang`. This library comes first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.0.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.0.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [3.1.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v3.1.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
+
+The build also needs this one, which is only a header. `.github/build.sh` fetches it. A program that
+uses libdropout doesn't need it:
+
+| Library | Version | What it does here |
+|---|---|---|
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.0.0) or later | copies the values, and answers small questions about numbers |
 
 ## Installation
 
@@ -79,10 +86,10 @@ To put the library into your program instead, link `libdropout.a` from the same 
 gcc -o my_program my_program.c libdropout.a liballocator.a
 ```
 
-To build both yourself, clone the repository and run `.github/build.sh install`, which writes to
-`/usr/local`, or to the folder in `PREFIX`. It compiles with `-ffp-contract=off`, as the other
-libraries of this family. This one gives the same bits without the option, because it adds no
-product to another number.
+To build both yourself, clone the repository, run `.github/build.sh`, and then
+`sudo .github/build.sh install`, which writes to `/usr/local`, or to the folder in `PREFIX`. It
+compiles with `-ffp-contract=off`, as the other libraries of this family. This one gives the same
+bits without the option, because it adds no product to another number.
 
 ## Usage
 
