@@ -96,7 +96,7 @@ static const struct training trainings[] = {
   {"the smallest and the largest draw", 0.5, {0.0, 0x1.fffffffffffffp-1, 0.0, 0.0, 0x1.fffffffffffffp-1}, {1.0, 2.0, 3.0, 4.0, 5.0}, {0.0, 4.0, 0.0, 0.0, 10.0}, {0.0, -12.0, 0.0, 0.0, 18.0}},
   {"dropped values that are negative", 0.5, {0.1, 0.1, 0.1, 0.1, 0.9}, {-1.0, -0.0, -DBL_MAX, 4.0, -5.0}, {0.0, 0.0, 0.0, 0.0, -10.0}, {0.0, 0.0, 0.0, 0.0, 18.0}},
   {"dropped values that are no finite number", 0.5, {0.1, 0.1, 0.1, 0.9, 0.9}, {NAN, INFINITY, -INFINITY, 4.0, -0.0}, {0.0, 0.0, 0.0, 8.0, -0.0}, {0.0, 0.0, 0.0, -16.0, 18.0}},
-  {"kept values that are no finite number", 0.5, {0.9, 0.9, 0.9, 0.9, 0.9}, {NAN, INFINITY, -INFINITY, DBL_MAX, 0x1p1023}, {NAN, INFINITY, -INFINITY, INFINITY, INFINITY}, {10.0, -12.0, 14.0, -16.0, 18.0}},
+  {"kept values whose results are no finite number", 0.5, {0.9, 0.9, 0.9, 0.9, 0.9}, {NAN, INFINITY, -INFINITY, DBL_MAX, 0x1p1023}, {NAN, INFINITY, -INFINITY, INFINITY, INFINITY}, {10.0, -12.0, 14.0, -16.0, 18.0}},
   {"a rate just below 1", 0x1.fffffffffffffp-1, {0x1.fffffffffffffp-1, 0.9, 0.0, 0.5, 0x1.fffffffffffffp-1}, {1.0, 2.0, 3.0, 4.0, 5.0}, {0x1p53, 0.0, 0.0, 0.0, 0x1.4p55}, {0x1.4p55, 0.0, 0.0, 0.0, 0x1.2p56}},
 };
 
@@ -159,26 +159,45 @@ static int check_unchanged(const char *subject, const struct dropout *dropout, c
 }
 
 /**
- * Check the evaluation, and the training with a rate of 0: they change nothing and draw nothing.
+ * An input for the passes that hand it on as it is.
+ */
+static const double unchanged_input[FEATURES] = {1.0, NAN, -INFINITY, -0.0, 5.0};
+
+/**
+ * Check the evaluation: it changes nothing.
  *
  * @return int
  *   How many checks failed.
  */
-static int check_nothing_dropped(void) {
-  static const double input[FEATURES] = {1.0, NAN, -INFINITY, -0.0, 5.0};
+static int check_evaluation(void) {
   double output[FEATURES];
   struct dropout *dropout = dropout_create(FEATURES, 0.5);
-  int status = dropout_forward_evaluation(dropout, input, output);
+  int status = dropout_forward_evaluation(dropout, unchanged_input, output);
   int failure_count = unit_test_report("the evaluation", status == 0, "is done");
-  failure_count += check_unchanged("the evaluation", dropout, input, output);
+  if (status == 0) {
+    failure_count += check_unchanged("the evaluation", dropout, unchanged_input, output);
+  }
   dropout_destroy(dropout);
-  dropout = dropout_create(FEATURES, 0.0);
+  return failure_count;
+}
+
+/**
+ * Check the training with a rate of 0: it changes nothing and draws nothing.
+ *
+ * @return int
+ *   How many checks failed.
+ */
+static int check_training_without_a_rate(void) {
   static const double draw = 0.0;
   struct unit_test_planned_numbers planned = {.numbers = &draw, .count = 1, .given_count = 0};
-  status = dropout_forward_training(dropout, input, output, unit_test_next_number, &planned);
-  failure_count += unit_test_report("a training with a rate of 0", status == 0 && planned.given_count == 0, "draws nothing");
-  failure_count += check_unchanged("a training with a rate of 0", dropout, input, output);
-  status = dropout_forward_training(dropout, input, output, NULL, NULL);
+  double output[FEATURES];
+  struct dropout *dropout = dropout_create(FEATURES, 0.0);
+  int status = dropout_forward_training(dropout, unchanged_input, output, unit_test_next_number, &planned);
+  int failure_count = unit_test_report("a training with a rate of 0", status == 0 && planned.given_count == 0, "draws nothing");
+  if (status == 0) {
+    failure_count += check_unchanged("a training with a rate of 0", dropout, unchanged_input, output);
+  }
+  status = dropout_forward_training(dropout, unchanged_input, output, NULL, NULL);
   failure_count += unit_test_report("a training with a rate of 0", status == 0, "needs no generator");
   dropout_destroy(dropout);
   return failure_count;
@@ -195,16 +214,19 @@ static int check_latest_pass(void) {
   struct dropout *dropout = dropout_create(FEATURES, test->rate);
   struct unit_test_planned_numbers planned = {.numbers = test->draws, .count = FEATURES, .given_count = 0};
   double output[FEATURES];
-  double d_input[FEATURES];
+  double evaluation_gradient[FEATURES];
+  double training_gradient[FEATURES];
   int status = dropout_forward_training(dropout, test->input, output, unit_test_next_number, &planned);
   status += dropout_forward_evaluation(dropout, test->input, output);
-  status += dropout_backward(dropout, d_output, d_input);
-  int failure_count = unit_test_identical("the gradient after an evaluation that follows a training", d_input, d_output, FEATURES);
+  status += dropout_backward(dropout, d_output, evaluation_gradient);
   status += dropout_forward_training(dropout, test->input, output, unit_test_next_number, &planned);
-  status += dropout_backward(dropout, d_output, d_input);
-  failure_count += unit_test_identical("the gradient after a training that follows an evaluation", d_input, test->d_input, FEATURES);
+  status += dropout_backward(dropout, d_output, training_gradient);
   dropout_destroy(dropout);
-  return failure_count + unit_test_report("three forward and two backward passes", status == 0, "are done");
+  if (status != 0) {
+    return unit_test_report("three forward and two backward passes", 0, "are done");
+  }
+  int failure_count = unit_test_identical("the gradient after an evaluation that follows a training", evaluation_gradient, d_output, FEATURES);
+  return failure_count + unit_test_identical("the gradient after a training that follows an evaluation", training_gradient, test->d_input, FEATURES);
 }
 
 /**
@@ -280,13 +302,16 @@ static int is_size_right(int features) {
   struct dropout *dropout = dropout_create(features, 0.5);
   int status = dropout_forward_training(dropout, input, output, unit_test_next_number, &planned);
   dropout_destroy(dropout);
+  if (status != 0) {
+    return 0;
+  }
   for (int i = 0; i < features; i++) {
     double expected = (draws[i % draw_count] >= 0.5) ? 2.0 * input[i] : 0.0;
     if (output[i] != expected) {
       return 0;
     }
   }
-  return status == 0 && output[features] == 99.5;
+  return output[features] == 99.5;
 }
 
 /**
@@ -311,7 +336,8 @@ int run_pass_unit_tests(void) {
   for (size_t i = 0; i < sizeof(trainings) / sizeof(trainings[0]); i++) {
     failure_count += check_training(&trainings[i]);
   }
-  failure_count += check_nothing_dropped();
+  failure_count += check_evaluation();
+  failure_count += check_training_without_a_rate();
   failure_count += check_latest_pass();
   failure_count += check_differences();
   failure_count += check_sizes();

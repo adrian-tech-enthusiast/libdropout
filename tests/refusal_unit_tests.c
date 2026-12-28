@@ -310,6 +310,32 @@ static int make_call(const struct refused_call *test, struct dropout *dropout, d
 }
 
 /**
+ * Check that a refused call wrote and drew nothing, where it could: one without an output has no
+ * place to write to, and only a training with a generator can draw.
+ *
+ * @param const struct refused_call *test
+ *   The call.
+ * @param const double *results
+ *   The place for the results, which was marked before the call.
+ * @param size_t draw_count
+ *   How many numbers the call has drawn.
+ *
+ * @return int
+ *   How many checks failed.
+ */
+static int check_no_trace(const struct refused_call *test, const double *results, size_t draw_count) {
+  int failure_count = 0;
+  if (test->mistake != MISTAKE_NO_OUTPUT) {
+    size_t change_count = unit_test_count_changes(results, FEATURES + 1, sizeof(double));
+    failure_count += unit_test_report(test->name, change_count == 0, "writes nothing");
+  }
+  if (test->run == run_training && test->mistake != MISTAKE_NO_GENERATOR) {
+    failure_count += unit_test_report(test->name, draw_count == 0, "draws nothing");
+  }
+  return failure_count;
+}
+
+/**
  * Check one call: it is refused, writes and draws nothing, and leaves the right state behind.
  *
  * @param const struct refused_call *test
@@ -329,9 +355,7 @@ static int check_refused_call(const struct refused_call *test) {
   unit_test_mark_values(results, FEATURES + 1, sizeof(double));
   int status = make_call(test, dropout, results, &draws);
   int failure_count = unit_test_report(test->name, first_status == 0 && status == 1, "is refused");
-  size_t change_count = unit_test_count_changes(results, FEATURES + 1, sizeof(double));
-  failure_count += unit_test_report(test->name, change_count == 0, "writes nothing");
-  failure_count += unit_test_report(test->name, draws.given_count == 0, "draws nothing");
+  failure_count += check_no_trace(test, results, draws.given_count);
   int backward_status = dropout_backward(dropout, values, output);
   failure_count += unit_test_report(test->name, backward_status == test->backward_status, (test->backward_status == 0) ? "leaves the pass before it" : "leaves no pass behind");
   status = run_training(dropout, values, output, &draws);

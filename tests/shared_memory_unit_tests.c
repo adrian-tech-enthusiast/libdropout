@@ -3,8 +3,9 @@
  * @brief The tests of arrays that share memory.
  *
  * A pass reads one array and writes the other one. They can be the same array, or stand side
- * by side. With any other distance, a result would be written over a value that is still
- * needed.
+ * by side. When the results begin inside of the values, a result is written over a value that is
+ * still needed. When they begin before the values, each value was read already, but the caller
+ * loses some of them. The library refuses both.
  */
 
 #include <stddef.h>

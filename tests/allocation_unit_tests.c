@@ -39,6 +39,9 @@ static enum allocator_job_result run_passes(void *context) {
   status += dropout_forward_training(dropout, input, output, unit_test_next_number, &planned);
   status += dropout_backward(dropout, input, d_input);
   dropout_destroy(dropout);
+  if (status != 0) {
+    return ALLOCATOR_JOB_WRONG;
+  }
   int is_output_right = output[0] == 0.0 && output[1] == 4.0;
   int is_gradient_right = d_input[0] == 0.0 && d_input[1] == 4.0;
   return (status == 0 && is_output_right != 0 && is_gradient_right != 0) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
