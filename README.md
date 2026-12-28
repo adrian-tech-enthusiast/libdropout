@@ -56,7 +56,7 @@ uses libdropout doesn't need it:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.0.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.0.0) or later | copies the values, and answers small questions about numbers |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [1.4.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v1.4.0) or later | copies the values, and answers small questions about numbers |
 
 ## Installation
 
@@ -243,7 +243,7 @@ random number. The forward pass takes 46 ns in place of 33 for 16 values, and 1.
 1.02 for 512 values. The backward pass takes 9 ns in place of 6 for 16 values, and the same time for
 512.
 
-Version 3 needs liballocator 3.1.0 or later.
+Version 3 needs liballocator 3.2.0 or later.
 
 ## Contributing
 

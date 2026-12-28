@@ -2,6 +2,7 @@
  * @file allocation_unit_tests.h
  * @brief The tests of a dropout without memory.
  */
+
 #ifndef ALLOCATION_UNIT_TESTS_H
 #define ALLOCATION_UNIT_TESTS_H
 
