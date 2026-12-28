@@ -62,12 +62,12 @@ uses libdropout doesn't need it:
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libdropout/releases). These commands
-install version 3.1.0:
+install version 3.1.1:
 
 1. Download the library and its header:
 
    ```bash
-   VERSION=v3.1.0
+   VERSION=v3.1.1
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libdropout/releases/download/$VERSION/libdropout.so -o /usr/local/lib/libdropout.so
    sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libdropout/$VERSION/include/dropout.h -o /usr/local/include/dropout.h
    ```
@@ -86,7 +86,7 @@ To put the library into your program instead, link `libdropout.a` from the same 
 gcc -o my_program my_program.c libdropout.a liballocator.a
 ```
 
-To build both yourself, clone the repository, run `.github/build.sh`, and then
+To build the library yourself, clone the repository, run `.github/build.sh`, and then
 `sudo .github/build.sh install`, which writes to `/usr/local`, or to the folder in `PREFIX`. It
 compiles with `-ffp-contract=off`, as the other libraries of this family. This one gives the same
 bits without the option, because it adds no product to another number.
@@ -243,7 +243,7 @@ random number. The forward pass takes 46 ns in place of 33 for 16 values, and 1.
 1.02 for 512 values. The backward pass takes 9 ns in place of 6 for 16 values, and the same time for
 512.
 
-Version 3 needs liballocator 3.0.0 or later.
+Version 3 needs liballocator 3.1.0 or later.
 
 ## Contributing
 
