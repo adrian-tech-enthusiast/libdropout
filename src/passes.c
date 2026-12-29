@@ -59,7 +59,7 @@ static int draw_mask(struct dropout *dropout, dropout_uniform_function uniform, 
     if (!num_is_probability_below_one(draw)) {
       return 1;
     }
-    dropout->mask[i] = (draw >= dropout->rate) ? 1.0 : 0.0;
+    dropout->mask[i] = (draw >= dropout->rate) ? 1 : 0;
   }
   return 0;
 }
@@ -85,7 +85,7 @@ static void scale_kept_values(const struct dropout *dropout, const double *value
     double value = values[i];
 
     // Not a product with the mask: 0 times infinity is NaN, and a dropped value is 0.
-    double kept = (dropout->mask[i] == 1.0) ? value : 0.0;
+    double kept = (dropout->mask[i] != 0) ? value : 0.0;
     results[i] = kept * scale;
   }
 }

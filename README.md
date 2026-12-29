@@ -11,8 +11,8 @@ a random part of the values and scales up the rest, so the network relies on no 
 ## Features
 
 - **Inverted dropout:** in the training, each value is kept with a probability of 1 - rate and
-  multiplied by 1 / (1 - rate), so its expected value stays the same. The evaluation changes
-  nothing.
+  multiplied by 1 / (1 - rate), so its expected value stays the same, up to rounding. The evaluation
+  changes nothing.
 - **Rows too:** each value is dropped or kept for itself. So for a block of rows, make a dropout
   with `rows * features` values.
 - **A dropped value is 0.0,** also when it was NaN or infinite, and so is its gradient.
@@ -199,13 +199,14 @@ The library has two parts, one file each in `src/`:
 
 This is the way of `dropout_forward_training()`:
 
-1. It takes the mark of the pass before away, so that no backward pass can follow a pass that is
+1. With a rate of 0 it does what `dropout_forward_evaluation()` does, and nothing else.
+2. It takes the mark of the pass before away, so that no backward pass can follow a pass that is
    refused.
-2. It asks whether the arrays may be used, and draws the mask: one number of your generator for each
+3. It asks whether the arrays may be used, and draws the mask: one number of your generator for each
    value.
-3. It writes 0 for each value that the mask doesn't keep, scales the others up, and marks the pass.
+4. It writes 0 for each value that the mask doesn't keep, scales the others up, and marks the pass.
 
-`dropout_backward()` reads the mark, and does the same to the gradient: step 3 again after a
+`dropout_backward()` reads the mark, and does the same to the gradient: step 4 again after a
 training, and a copy after an evaluation.
 
 ## From version 2 to version 3
@@ -238,10 +239,8 @@ For the same numbers of the generator, all other results have the same bits as i
 once in two thousand million numbers. Version 2 took it, and now that training returns 1. Divide by
 `RAND_MAX + 1.0` instead.
 
-**The training takes about a third longer,** because each call looks at its arrays, and at each
-random number. The forward pass takes 46 ns in place of 33 for 16 values, and 1.28 µs in place of
-1.02 for 512 values. The backward pass takes 9 ns in place of 6 for 16 values, and the same time for
-512.
+**The training takes a little longer,** because each call looks at its arrays, and at each random
+number. Most of its time is that of your generator.
 
 Version 3 needs liballocator 3.2.1 or later.
 
