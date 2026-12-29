@@ -64,7 +64,7 @@ struct dropout {
    * One number per feature: 1 when the value is kept, 0 when it is dropped. Nothing is in it
    * before latest_pass is LATEST_PASS_MASKED.
    *
-   * A byte is enough, and the passes over many values are faster with it than with a double.
+   * A byte is enough, and takes an eighth of the memory of a double.
    *
    * @var unsigned char *mask.
    */
