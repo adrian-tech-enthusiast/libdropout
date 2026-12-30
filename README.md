@@ -65,12 +65,12 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libdropout/releases). These commands
-install version 3.1.4:
+install version 3.2.0:
 
 1. Download the library and its header:
 
    ```bash
-   VERSION=v3.1.4
+   VERSION=v3.2.0
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libdropout/releases/download/$VERSION/libdropout.so -o /usr/local/lib/libdropout.so
    sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libdropout/$VERSION/include/dropout.h -o /usr/local/include/dropout.h
    ```
