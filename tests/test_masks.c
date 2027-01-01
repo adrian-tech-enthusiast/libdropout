@@ -18,8 +18,10 @@
  * @brief Masks and forward passes for the tests.
  */
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <test.h>
+#include <test_numbers.h>
 #include "test_masks.h"
 
 /** {@inheritdoc} */
@@ -28,7 +30,7 @@ struct dropout_mask* create_test_mask(size_t most_rows, size_t features, double 
   struct dropout_mask *mask = NULL;
   enum dropout_status status = dropout_mask_create(&settings, &mask);
   if (status != DROPOUT_OK) {
-    (void)unit_test_report("dropout_mask_create()", 0, "gives a small mask"); // The caller counts it: it gets no mask.
+    (void)unit_test_report("dropout_mask_create()", "gives a small mask", false); // The caller counts it: it gets no mask.
   }
   return mask;
 }

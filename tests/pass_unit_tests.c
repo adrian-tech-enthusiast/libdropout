@@ -24,8 +24,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <test.h>
+#include <test_numbers.h>
 #include "../include/dropout.h"
 #include "pass_unit_tests.h"
 #include "test_masks.h"
@@ -119,10 +119,10 @@ static const struct training trainings[] = {
  * @param const struct training *test
  *   The training.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_training(const struct training *test) {
+static size_t check_training(const struct training *test) {
   struct dropout_mask *mask = create_test_mask(1, FEATURES, test->rate);
   struct unit_test_planned_numbers planned = {.numbers = test->draws, .count = FEATURES, .given_count = 0};
   double output[FEATURES];
@@ -136,26 +136,26 @@ static int check_training(const struct training *test) {
   enum dropout_status second_status = dropout_backward(mask, &backward);
   dropout_mask_destroy(&mask);
   if (status != DROPOUT_OK || first_status != DROPOUT_OK || second_status != DROPOUT_OK) {
-    return unit_test_report(test->name, 0, "is taken by both passes");
+    return unit_test_report(test->name, "is taken by both passes", false);
   }
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "%s: the output", test->name); // The room is enough for each name.
-  int failure_count = unit_test_identical(name, output, test->output, FEATURES);
+  size_t failure_count = unit_test_identical(name, output, test->output, FEATURES);
   (void)snprintf(name, sizeof(name), "%s: the gradient of the input", test->name); // The room is enough for each name.
   failure_count += unit_test_identical(name, d_input, test->d_input, FEATURES);
   (void)snprintf(name, sizeof(name), "%s: the gradient of a second backward pass", test->name); // The room is enough for each name.
   failure_count += unit_test_identical(name, second_d_input, test->d_input, FEATURES);
-  return failure_count + unit_test_report(test->name, planned.given_count == FEATURES, "draws one number for each value");
+  return failure_count + unit_test_report(test->name, "draws one number for each value", planned.given_count == FEATURES);
 }
 
 /**
  * Check the training with a rate of 0: it changes nothing, bit for bit, also NaN and -0.0, and it
  * draws nothing.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_training_without_a_rate(void) {
+static size_t check_training_without_a_rate(void) {
   static const double input[FEATURES] = {1.0, NAN, -INFINITY, -0.0, 5.0};
   static const double draw = 0.0;
   struct unit_test_planned_numbers planned = {.numbers = &draw, .count = 1, .given_count = 0};
@@ -164,16 +164,16 @@ static int check_training_without_a_rate(void) {
   struct dropout_mask *mask = create_test_mask(1, FEATURES, 0.0);
   struct dropout_forward_pass forward = plan_forward_pass(input, output, 1, &planned);
   enum dropout_status status = dropout_forward(mask, &forward);
-  int failure_count = unit_test_report("a training with a rate of 0", status == DROPOUT_OK && planned.given_count == 0, "draws nothing");
+  size_t failure_count = unit_test_report("a training with a rate of 0", "draws nothing", status == DROPOUT_OK && planned.given_count == 0);
   failure_count += unit_test_identical("a training with a rate of 0: the output is the input", output, input, FEATURES);
   const struct dropout_backward_pass backward = {.d_output = input, .d_input = d_input, .row_count = 1};
   status = dropout_backward(mask, &backward);
-  failure_count += unit_test_report("a training with a rate of 0", status == DROPOUT_OK, "can be followed by a backward pass");
+  failure_count += unit_test_report("a training with a rate of 0", "can be followed by a backward pass", status == DROPOUT_OK);
   failure_count += unit_test_identical("a training with a rate of 0: the gradient is handed on", d_input, input, FEATURES);
   forward.uniform = NULL;
   forward.context = NULL;
   status = dropout_forward(mask, &forward);
-  failure_count += unit_test_report("a training with a rate of 0", status == DROPOUT_OK, "needs no generator");
+  failure_count += unit_test_report("a training with a rate of 0", "needs no generator", status == DROPOUT_OK);
   dropout_mask_destroy(&mask);
   return failure_count;
 }
@@ -181,10 +181,10 @@ static int check_training_without_a_rate(void) {
 /**
  * Check that a backward pass follows the latest forward pass with its own mask, and no other one.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_latest_pass(void) {
+static size_t check_latest_pass(void) {
   static const double all_kept[FEATURES] = {0.9, 0.9, 0.9, 0.9, 0.9};
   static const double doubled[FEATURES] = {10.0, -12.0, 14.0, -16.0, 18.0};
   const struct training *test = &trainings[0];
@@ -202,14 +202,14 @@ static int check_latest_pass(void) {
   const struct dropout_backward_pass other_backward = {.d_output = d_output, .d_input = other_gradient, .row_count = 1};
   are_done = (dropout_backward(mask, &backward) == DROPOUT_OK && are_done);
   are_done = (dropout_backward(other_mask, &other_backward) == DROPOUT_OK && are_done);
-  int failure_count = unit_test_identical("the gradient of a pass, after one with another mask", gradient, test->d_input, FEATURES);
+  size_t failure_count = unit_test_identical("the gradient of a pass, after one with another mask", gradient, test->d_input, FEATURES);
   failure_count += unit_test_identical("the gradient of the pass with the other mask", other_gradient, doubled, FEATURES);
   are_done = (dropout_forward(mask, &other_pass) == DROPOUT_OK && are_done);
   are_done = (dropout_backward(mask, &backward) == DROPOUT_OK && are_done);
   failure_count += unit_test_identical("the gradient of the second pass with a mask", gradient, doubled, FEATURES);
   dropout_mask_destroy(&mask);
   dropout_mask_destroy(&other_mask);
-  return failure_count + unit_test_report("three forward and three backward passes", are_done, "are done");
+  return failure_count + unit_test_report("three forward and three backward passes", "are done", are_done);
 }
 
 /**
@@ -242,10 +242,11 @@ static double weigh_output(const double *input) {
 /**
  * Check the gradient against central differences, with the same mask in each pass.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_differences(void) {
+static size_t check_differences(void) {
+  struct unit_test_tolerance tolerance = unit_test_within(DIFFERENCE_TOLERANCE);
   double input[FEATURES] = {0.5, -1.5, 2.0, 0.25, -0.75};
   double differences[FEATURES];
   for (size_t i = 0; i < FEATURES; i++) {
@@ -261,7 +262,7 @@ static int check_differences(void) {
   // The draws 0.31, 0.3 and 0.9 keep their values.
   double scale = 1.0 / 0.7;
   const double expected[FEATURES] = {0.0, -6.0 * scale, 7.0 * scale, 0.0, 9.0 * scale};
-  return unit_test_array("the central differences of a training", differences, expected, FEATURES, DIFFERENCE_TOLERANCE);
+  return unit_test_close_array("the central differences of a training", tolerance, differences, expected, FEATURES);
 }
 
 /**
@@ -306,10 +307,10 @@ static bool is_size_right(size_t row_count, size_t features) {
 /**
  * Check a training of each size.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_sizes(void) {
+static size_t check_sizes(void) {
   size_t right_count = 0;
   for (size_t row_count = 1; row_count < MOST_ROWS; row_count++) {
     for (size_t features = 1; features <= MOST_FEATURES; features++) {
@@ -317,12 +318,12 @@ static int check_sizes(void) {
       right_count += is_right ? 1 : 0;
     }
   }
-  return unit_test_report("a training of 1 to 8 rows with 1 to 40 features", right_count == (MOST_ROWS - 1) * MOST_FEATURES, "writes each value, and nothing behind the last one");
+  return unit_test_report("a training of 1 to 8 rows with 1 to 40 features", "writes each value, and nothing behind the last one", right_count == (MOST_ROWS - 1) * MOST_FEATURES);
 }
 
 /** {@inheritdoc} */
-int run_pass_unit_tests(void) {
-  int failure_count = 0;
+size_t run_pass_unit_tests(void) {
+  size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(trainings) / sizeof(trainings[0]); i++) {
     failure_count += check_training(&trainings[i]);
   }
@@ -330,5 +331,5 @@ int run_pass_unit_tests(void) {
   failure_count += check_latest_pass();
   failure_count += check_differences();
   failure_count += check_sizes();
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return failure_count;
 }

@@ -34,11 +34,11 @@
  */
 int main(void) {
   static const struct unit_test_group groups[] = {
-    {"what the passes give", run_pass_unit_tests},
-    {"the sentence for each status", run_status_unit_tests},
-    {"what the functions refuse", run_refusal_unit_tests},
-    {"arrays that share memory", run_shared_memory_unit_tests},
-    {"missing memory", run_allocation_unit_tests},
+    {"what the passes give", run_pass_unit_tests, NULL},
+    {"the sentence for each status", run_status_unit_tests, NULL},
+    {"what the functions refuse", run_refusal_unit_tests, NULL},
+    {"arrays that share memory", run_shared_memory_unit_tests, NULL},
+    {"missing memory", run_allocation_unit_tests, NULL},
   };
   return allocator_counter_run_groups(groups, sizeof(groups) / sizeof(groups[0]));
 }

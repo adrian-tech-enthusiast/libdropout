@@ -23,8 +23,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <test.h>
+#include <test_arrays.h>
+#include <test_numbers.h>
 #include "../include/dropout.h"
 #include "refusal_unit_tests.h"
 #include "test_masks.h"
@@ -100,18 +101,18 @@ static const struct creation creations[] = {
  * @param const struct creation *test
  *   The call.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_creation(const struct creation *test) {
+static size_t check_creation(const struct creation *test) {
   struct dropout_mask *other = create_test_mask(1, 1, 0.5);
   struct dropout_mask *mask = other;
   enum dropout_status status = dropout_mask_create(&test->settings, &mask);
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "dropout_mask_create() with %s", test->name); // The room is enough for each name.
-  int failure_count = unit_test_report(name, status == test->expected, "gives the right status");
+  size_t failure_count = unit_test_report(name, "gives the right status", status == test->expected);
   bool is_pointer_right = (test->expected == DROPOUT_OK) ? (mask != NULL && mask != other) : (mask == NULL);
-  failure_count += unit_test_report(name, is_pointer_right, (test->expected == DROPOUT_OK) ? "gives a mask" : "gives NULL");
+  failure_count += unit_test_report(name, (test->expected == DROPOUT_OK) ? "gives a mask" : "gives NULL", is_pointer_right);
   if (is_pointer_right) {
     dropout_mask_destroy(&mask);
   }
@@ -122,22 +123,22 @@ static int check_creation(const struct creation *test) {
 /**
  * Check that a mask needs its settings and a place, and that nothing happens to one that is gone.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_missing_pointers(void) {
+static size_t check_missing_pointers(void) {
   struct dropout_mask *other = create_test_mask(1, 1, 0.5);
   struct dropout_mask *mask = other;
   enum dropout_status status = dropout_mask_create(NULL, &mask);
-  int failure_count = unit_test_report("dropout_mask_create() refuses", status == DROPOUT_BAD_ARGUMENT && mask == NULL, "no settings");
+  size_t failure_count = unit_test_report("dropout_mask_create() refuses", "no settings", status == DROPOUT_BAD_ARGUMENT && mask == NULL);
   const struct dropout_settings settings = {.most_rows = 1, .features = 1, .rate = 0.5};
   status = dropout_mask_create(&settings, NULL);
-  failure_count += unit_test_report("dropout_mask_create() refuses", status == DROPOUT_BAD_ARGUMENT, "no place for the mask");
+  failure_count += unit_test_report("dropout_mask_create() refuses", "no place for the mask", status == DROPOUT_BAD_ARGUMENT);
   dropout_mask_destroy(&other);
-  failure_count += unit_test_report("dropout_mask_destroy()", other == NULL, "sets the pointer to NULL");
+  failure_count += unit_test_report("dropout_mask_destroy()", "sets the pointer to NULL", other == NULL);
   dropout_mask_destroy(&other);
   dropout_mask_destroy(NULL);
-  return failure_count + unit_test_report("dropout_mask_destroy()", other == NULL, "takes a mask that is gone, and no address");
+  return failure_count + unit_test_report("dropout_mask_destroy()", "takes a mask that is gone, and no address", other == NULL);
 }
 
 /**
@@ -376,10 +377,10 @@ static enum dropout_status make_call(const struct refused_call *test, struct dro
  * @param const struct refused_call *test
  *   The call.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_refused_call(const struct refused_call *test) {
+static size_t check_refused_call(const struct refused_call *test) {
   static const double draw = 0.75;
   struct unit_test_planned_numbers draws = {.numbers = &draw, .count = 1, .given_count = 0};
   struct dropout_mask *mask = create_test_mask(MOST_ROWS, FEATURES, test->rate);
@@ -389,34 +390,34 @@ static int check_refused_call(const struct refused_call *test) {
   enum dropout_status first_status = dropout_forward(mask, &good_pass);
   draws.given_count = 0;
   double results[2 * VALUES];
-  unit_test_mark_values(results, 2 * VALUES, sizeof(double));
+  unit_test_mark_doubles(results, 2 * VALUES);
   enum dropout_status status = make_call(test, mask, results, &draws);
-  int failure_count = unit_test_report(test->name, first_status == DROPOUT_OK && status == test->expected, "is refused");
-  size_t change_count = unit_test_count_changes(results, 2 * VALUES, sizeof(double));
-  failure_count += unit_test_report(test->name, change_count == 0 && draws.given_count == 0, "writes and draws nothing");
+  size_t failure_count = unit_test_report(test->name, "is refused", first_status == DROPOUT_OK && status == test->expected);
+  size_t change_count = unit_test_count_changed_doubles(results, 2 * VALUES);
+  failure_count += unit_test_report(test->name, "writes and draws nothing", change_count == 0 && draws.given_count == 0);
   status = dropout_backward(mask, &backward);
-  failure_count += unit_test_report(test->name, status == test->expected_after, (test->expected_after == DROPOUT_OK) ? "leaves the pass before it" : "leaves no pass behind");
+  failure_count += unit_test_report(test->name, (test->expected_after == DROPOUT_OK) ? "leaves the pass before it" : "leaves no pass behind", status == test->expected_after);
   status = dropout_forward(mask, &good_pass);
   first_status = dropout_backward(mask, &backward);
   dropout_mask_destroy(&mask);
-  return failure_count + unit_test_report(test->name, status == DROPOUT_OK && first_status == DROPOUT_OK, "can be followed by a good training");
+  return failure_count + unit_test_report(test->name, "can be followed by a good training", status == DROPOUT_OK && first_status == DROPOUT_OK);
 }
 
 /**
  * Check that a backward pass before any forward pass is refused.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_missing_forward_pass(void) {
+static size_t check_missing_forward_pass(void) {
   struct dropout_mask *mask = create_test_mask(MOST_ROWS, FEATURES, 0.5);
   double results[VALUES];
-  unit_test_mark_values(results, VALUES, sizeof(double));
+  unit_test_mark_doubles(results, VALUES);
   const struct dropout_backward_pass pass = {.d_output = values, .d_input = results, .row_count = ROWS};
   enum dropout_status status = dropout_backward(mask, &pass);
   dropout_mask_destroy(&mask);
-  size_t change_count = unit_test_count_changes(results, VALUES, sizeof(double));
-  return unit_test_report("dropout_backward()", status == DROPOUT_NO_FORWARD_PASS && change_count == 0, "is refused before the first forward pass");
+  size_t change_count = unit_test_count_changed_doubles(results, VALUES);
+  return unit_test_report("dropout_backward()", "is refused before the first forward pass", status == DROPOUT_NO_FORWARD_PASS && change_count == 0);
 }
 
 /**
@@ -428,10 +429,10 @@ static int check_missing_forward_pass(void) {
  * @param size_t place
  *   Its place among the draws.
  *
- * @return int
+ * @return size_t
  *   How many checks failed.
  */
-static int check_wrong_draw(double number, size_t place) {
+static size_t check_wrong_draw(double number, size_t place) {
   double draws[FEATURES] = {0.75, 0.25, 0.75};
   struct unit_test_planned_numbers planned = {.numbers = draws, .count = FEATURES, .given_count = 0};
   struct dropout_mask *mask = create_test_mask(1, FEATURES, 0.5);
@@ -441,22 +442,22 @@ static int check_wrong_draw(double number, size_t place) {
   enum dropout_status status = dropout_forward(mask, &forward);
   draws[place] = number;
   planned.given_count = 0;
-  unit_test_mark_values(results, FEATURES, sizeof(double));
+  unit_test_mark_doubles(results, FEATURES);
   enum dropout_status wrong_status = dropout_forward(mask, &forward);
   enum dropout_status backward_status = dropout_backward(mask, &backward);
   dropout_mask_destroy(&mask);
   char name[NAME_SIZE];
   (void)snprintf(name, sizeof(name), "draw %zu of %g", place + 1, number); // The room is enough for each number.
-  int failure_count = unit_test_report(name, status == DROPOUT_OK && wrong_status == DROPOUT_CALLBACK_FAILED, "is refused");
-  size_t change_count = unit_test_count_changes(results, FEATURES, sizeof(double));
-  failure_count += unit_test_report(name, change_count == 0, "writes nothing");
-  failure_count += unit_test_report(name, planned.given_count == place + 1, "is the last one");
-  return failure_count + unit_test_report(name, backward_status == DROPOUT_NO_FORWARD_PASS, "leaves no pass behind");
+  size_t failure_count = unit_test_report(name, "is refused", status == DROPOUT_OK && wrong_status == DROPOUT_CALLBACK_FAILED);
+  size_t change_count = unit_test_count_changed_doubles(results, FEATURES);
+  failure_count += unit_test_report(name, "writes nothing", change_count == 0);
+  failure_count += unit_test_report(name, "is the last one", planned.given_count == place + 1);
+  return failure_count + unit_test_report(name, "leaves no pass behind", backward_status == DROPOUT_NO_FORWARD_PASS);
 }
 
 /** {@inheritdoc} */
-int run_refusal_unit_tests(void) {
-  int failure_count = check_missing_pointers();
+size_t run_refusal_unit_tests(void) {
+  size_t failure_count = check_missing_pointers();
   for (size_t i = 0; i < sizeof(creations) / sizeof(creations[0]); i++) {
     failure_count += check_creation(&creations[i]);
   }
@@ -470,5 +471,5 @@ int run_refusal_unit_tests(void) {
       failure_count += check_wrong_draw(wrong_numbers[i], place);
     }
   }
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return failure_count;
 }

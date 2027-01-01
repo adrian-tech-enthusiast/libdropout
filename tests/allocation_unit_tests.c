@@ -20,9 +20,9 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-#include <stdlib.h>
 #include <allocator_counter.h>
 #include <test.h>
+#include <test_numbers.h>
 #include "../include/dropout.h"
 #include "allocation_unit_tests.h"
 #include "test_masks.h"
@@ -67,10 +67,10 @@ static enum allocator_job_result run_passes(void *context) {
 }
 
 /** {@inheritdoc} */
-int run_allocation_unit_tests(void) {
+size_t run_allocation_unit_tests(void) {
   struct allocator_counter *counter = allocator_counter_of_program();
   const struct allocator_counter_job counted_job = {.run = run_passes, .request_count = REQUEST_COUNT};
   struct allocator_counter_result result = allocator_counter_fail_both_ways(counter, &counted_job);
-  int failure_count = unit_test_report("dropout_mask_create() and both passes", result.is_right, result.text);
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  size_t failure_count = unit_test_report("dropout_mask_create() and both passes", result.text, result.is_right);
+  return failure_count;
 }

@@ -25,8 +25,8 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-#include <stdlib.h>
-#include <test.h>
+#include <test_arrays.h>
+#include <test_numbers.h>
 #include "../include/dropout.h"
 #include "shared_memory_unit_tests.h"
 #include "test_masks.h"
@@ -66,15 +66,15 @@ static enum dropout_status drop_values(struct dropout_mask *mask, const double *
  * @param void *context
  *   The rate, a double.
  *
- * @return int
- *   0 when it was taken; otherwise 1.
+ * @return bool
+ *   true when it was taken; otherwise false.
  */
-static int run_forward(void *const *arrays, void *context) {
+static bool run_forward(void *const *arrays, void *context) {
   const double *rate = context;
   struct dropout_mask *mask = create_test_mask(ROWS, FEATURES, *rate);
   enum dropout_status status = drop_values(mask, arrays[0], arrays[1]);
   dropout_mask_destroy(&mask);
-  return (status == DROPOUT_OK) ? 0 : 1;
+  return status == DROPOUT_OK;
 }
 
 /**
@@ -85,10 +85,10 @@ static int run_forward(void *const *arrays, void *context) {
  * @param void *context
  *   The rate, a double.
  *
- * @return int
- *   0 when it was taken; otherwise 1.
+ * @return bool
+ *   true when it was taken; otherwise false.
  */
-static int run_backward(void *const *arrays, void *context) {
+static bool run_backward(void *const *arrays, void *context) {
   static const double input[VALUES] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
   const double *rate = context;
   struct dropout_mask *mask = create_test_mask(ROWS, FEATURES, *rate);
@@ -97,7 +97,7 @@ static int run_backward(void *const *arrays, void *context) {
   const struct dropout_backward_pass pass = {.d_output = arrays[0], .d_input = arrays[1], .row_count = ROWS};
   enum dropout_status status = dropout_backward(mask, &pass);
   dropout_mask_destroy(&mask);
-  return (forward_status == DROPOUT_OK && status == DROPOUT_OK) ? 0 : 1;
+  return forward_status == DROPOUT_OK && status == DROPOUT_OK;
 }
 
 /**
@@ -109,7 +109,7 @@ static const struct unit_test_shared_array pass_arrays[] = {
 };
 
 /** {@inheritdoc} */
-int run_shared_memory_unit_tests(void) {
+size_t run_shared_memory_unit_tests(void) {
   double half = 0.5;
   double zero = 0.0;
   const struct unit_test_shared_call calls[] = {
@@ -118,9 +118,9 @@ int run_shared_memory_unit_tests(void) {
     {.name = "the backward pass", .run = run_backward, .context = &half, .arrays = pass_arrays, .array_count = 2},
     {.name = "the backward pass with a rate of 0", .run = run_backward, .context = &zero, .arrays = pass_arrays, .array_count = 2},
   };
-  int failure_count = 0;
+  size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); i++) {
     failure_count += unit_test_shared_memory(&calls[i]);
   }
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return failure_count;
 }

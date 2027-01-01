@@ -22,7 +22,7 @@
 #define TEST_MASKS_H
 
 #include <stddef.h>
-#include <test.h>
+#include <test_numbers.h>
 #include "../include/dropout.h"
 
 /**
