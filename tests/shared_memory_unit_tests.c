@@ -23,140 +23,104 @@
  * loses some of them. The library refuses both.
  */
 
+#include <stdbool.h>
 #include <stddef.h>
-#include <stdlib.h>
-#include <test.h>
+#include <test_arrays.h>
+#include <test_numbers.h>
 #include "../include/dropout.h"
 #include "shared_memory_unit_tests.h"
+#include "test_masks.h"
 
 /**
- * The number of features.
+ * The number of rows and of features, and how many values that gives.
  */
-#define FEATURES 9
+#define ROWS 3
+#define FEATURES 4
+#define VALUES (ROWS * FEATURES)
 
 /**
- * Run a training that drops some of the values.
+ * Send values forward through a mask, and drop some of them.
  *
- * @param struct dropout *dropout
- *   The dropout.
- * @param const double *values
- *   The input.
- * @param double *results
- *   The place for the output.
+ * @param struct dropout_mask *mask
+ *   The mask.
+ * @param const double *input
+ *   The values.
+ * @param double *output
+ *   The place for the results.
  *
- * @return int
- *   What the function returned.
+ * @return enum dropout_status
+ *   What the function says.
  */
-static int train(struct dropout *dropout, const double *values, double *results) {
-  static const double draws[FEATURES] = {0.9, 0.1, 0.8, 0.7, 0.2, 0.6, 0.3, 0.5, 0.4};
-  struct unit_test_planned_numbers planned = {.numbers = draws, .count = FEATURES, .given_count = 0};
-  return dropout_forward_training(dropout, values, results, unit_test_next_number, &planned);
+static enum dropout_status drop_values(struct dropout_mask *mask, const double *input, double *output) {
+  static const double draws[VALUES] = {0.9, 0.1, 0.8, 0.7, 0.2, 0.6, 0.3, 0.5, 0.4, 0.9, 0.1, 0.6};
+  struct unit_test_planned_numbers planned = {.numbers = draws, .count = VALUES, .given_count = 0};
+  const struct dropout_forward_pass pass = plan_forward_pass(input, output, ROWS, &planned);
+  return dropout_forward(mask, &pass);
 }
 
 /**
- * The input of a forward pass whose backward pass is tried.
- */
-static const double plain_input[FEATURES] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
-
-/**
- * Run a training.
+ * Run a forward pass.
  *
  * @param void *const *arrays
  *   The places of the values and the results.
  * @param void *context
- *   Not used.
+ *   The rate, a double.
  *
- * @return int
- *   What the function returned.
+ * @return bool
+ *   true when it was taken; otherwise false.
  */
-static int run_training(void *const *arrays, void *context) {
-  (void)context;
-  struct dropout *dropout = dropout_create(FEATURES, 0.5);
-  int status = train(dropout, arrays[0], arrays[1]);
-  dropout_destroy(dropout);
-  return status;
+static bool run_forward(void *const *arrays, void *context) {
+  const double *rate = context;
+  struct dropout_mask *mask = create_test_mask(ROWS, FEATURES, *rate);
+  enum dropout_status status = drop_values(mask, arrays[0], arrays[1]);
+  dropout_mask_destroy(&mask);
+  return status == DROPOUT_OK;
 }
 
 /**
- * Run an evaluation.
+ * Run a backward pass, whose forward pass had arrays of its own.
  *
  * @param void *const *arrays
  *   The places of the values and the results.
  * @param void *context
- *   Not used.
+ *   The rate, a double.
  *
- * @return int
- *   What the function returned.
+ * @return bool
+ *   true when it was taken; otherwise false.
  */
-static int run_evaluation(void *const *arrays, void *context) {
-  (void)context;
-  struct dropout *dropout = dropout_create(FEATURES, 0.5);
-  int status = dropout_forward_evaluation(dropout, arrays[0], arrays[1]);
-  dropout_destroy(dropout);
-  return status;
-}
-
-/**
- * Run the backward pass of a training, which has arrays of its own.
- *
- * @param void *const *arrays
- *   The places of the values and the results.
- * @param void *context
- *   Not used.
- *
- * @return int
- *   What the function returned.
- */
-static int run_backward(void *const *arrays, void *context) {
-  (void)context;
-  struct dropout *dropout = dropout_create(FEATURES, 0.5);
-  double output[FEATURES];
-  int status = train(dropout, plain_input, output);
-  status += dropout_backward(dropout, arrays[0], arrays[1]);
-  dropout_destroy(dropout);
-  return status;
-}
-
-/**
- * Run the backward pass of an evaluation, which has arrays of its own.
- *
- * @param void *const *arrays
- *   The places of the values and the results.
- * @param void *context
- *   Not used.
- *
- * @return int
- *   What the function returned.
- */
-static int run_backward_of_evaluation(void *const *arrays, void *context) {
-  (void)context;
-  struct dropout *dropout = dropout_create(FEATURES, 0.5);
-  double output[FEATURES];
-  int status = dropout_forward_evaluation(dropout, plain_input, output);
-  status += dropout_backward(dropout, arrays[0], arrays[1]);
-  dropout_destroy(dropout);
-  return status;
+static bool run_backward(void *const *arrays, void *context) {
+  static const double input[VALUES] = {1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0};
+  const double *rate = context;
+  struct dropout_mask *mask = create_test_mask(ROWS, FEATURES, *rate);
+  double output[VALUES];
+  enum dropout_status forward_status = drop_values(mask, input, output);
+  const struct dropout_backward_pass pass = {.d_output = arrays[0], .d_input = arrays[1], .row_count = ROWS};
+  enum dropout_status status = dropout_backward(mask, &pass);
+  dropout_mask_destroy(&mask);
+  return forward_status == DROPOUT_OK && status == DROPOUT_OK;
 }
 
 /**
  * The arrays of each pass.
  */
 static const struct unit_test_shared_array pass_arrays[] = {
-  {.name = "the values", .count = FEATURES},
-  {.name = "the results", .count = FEATURES, .is_written = 1, .in_place_of = "the values"},
+  {.name = "the values", .count = VALUES},
+  {.name = "the results", .count = VALUES, .is_written = true, .in_place_of = "the values"},
 };
 
 /** {@inheritdoc} */
-int run_shared_memory_unit_tests(void) {
-  static const struct unit_test_shared_call calls[] = {
-    {.name = "the training", .run = run_training, .arrays = pass_arrays, .array_count = 2},
-    {.name = "the evaluation", .run = run_evaluation, .arrays = pass_arrays, .array_count = 2},
-    {.name = "the backward pass", .run = run_backward, .arrays = pass_arrays, .array_count = 2},
-    {.name = "the backward pass of an evaluation", .run = run_backward_of_evaluation, .arrays = pass_arrays, .array_count = 2},
+size_t run_shared_memory_unit_tests(void) {
+  double half = 0.5;
+  double zero = 0.0;
+  const struct unit_test_shared_call calls[] = {
+    {.name = "the forward pass", .run = run_forward, .context = &half, .arrays = pass_arrays, .array_count = 2},
+    {.name = "the forward pass with a rate of 0", .run = run_forward, .context = &zero, .arrays = pass_arrays, .array_count = 2},
+    {.name = "the backward pass", .run = run_backward, .context = &half, .arrays = pass_arrays, .array_count = 2},
+    {.name = "the backward pass with a rate of 0", .run = run_backward, .context = &zero, .arrays = pass_arrays, .array_count = 2},
   };
-  int failure_count = 0;
+  size_t failure_count = 0;
   for (size_t i = 0; i < sizeof(calls) / sizeof(calls[0]); i++) {
     failure_count += unit_test_shared_memory(&calls[i]);
   }
-  return (failure_count == 0) ? EXIT_SUCCESS : EXIT_FAILURE;
+  return failure_count;
 }
