@@ -15,146 +15,148 @@
 
 /**
  * @file passes.c
- * @brief The forward pass, in the training and in the evaluation, and the backward pass.
- *
- * All three do one of two things with their values: they copy them, or they drop those that the
- * mask doesn't keep and scale the others up. The forward pass chooses, and the backward pass does
- * the same to the gradient.
+ * @brief The forward and the backward pass.
  */
 
+#include <stdbool.h>
 #include <stddef.h>
-#include <allocator.h>
+#include <allocator_overlap.h>
 #include <num.h>
 #include "../include/dropout.h"
-#include "layer.h"
+#include "mask.h"
 
 /**
- * Tell whether a pass can read one array and write the other one. Both are there, and they
- * share no memory, or they are the same array: each result needs only the value in its own
- * place.
+ * Tell whether a pass can read one array and write the other: they are the same one, or they share
+ * no memory.
  *
- * @param const struct dropout *dropout
- *   The dropout, for the size of the arrays.
  * @param const double *values
- *   The values that the pass reads.
+ *   What it reads, or NULL.
  * @param const double *results
- *   The place for its results.
+ *   Where it writes, or NULL.
+ * @param size_t count
+ *   How many numbers each of them has.
  *
- * @return int
- *   1 when it can; otherwise 0.
+ * @return bool
+ *   true when it can; otherwise false.
  */
-static int are_arrays_allowed(const struct dropout *dropout, const double *values, const double *results) {
+static bool are_arrays_allowed(const double *values, const double *results, size_t count) {
   if (values == NULL || results == NULL) {
-    return 0;
+    return false;
   }
-  size_t size = (size_t)dropout->features * sizeof(double);
-  return values == results || !allocator_blocks_overlap(values, size, results, size);
+  size_t size = count * sizeof(*values);
+  return values == results || !allocator_are_overlapping(values, size, results, size);
 }
 
 /**
- * Draw a new mask, one number per feature and in their order. A value is kept when its number
- * isn't below the rate.
+ * Tell whether a forward pass can be done.
  *
- * @param struct dropout *dropout
- *   The dropout, whose mask is written.
- * @param dropout_uniform_function uniform
- *   The caller's generator.
- * @param void *state
- *   The state of the generator.
+ * @param const struct dropout_mask *mask
+ *   The mask.
+ * @param const struct dropout_forward_pass *pass
+ *   The pass.
  *
- * @return int
- *   0 on success; 1 when the generator gave a number outside of [0, 1).
- *
- * @see https://jmlr.org/papers/v15/srivastava14a.html
- *   Srivastava et al., 2014, section 4.
+ * @return enum dropout_status
+ *   DROPOUT_OK, or what is wrong with it.
  */
-static int draw_mask(struct dropout *dropout, dropout_uniform_function uniform, void *state) {
-  for (int i = 0; i < dropout->features; i++) {
-    double draw = uniform(state);
+static enum dropout_status check_forward_pass(const struct dropout_mask *mask, const struct dropout_forward_pass *pass) {
+  if (pass->row_count == 0 || (pass->uniform == NULL && mask->settings.rate > 0.0)) {
+    return DROPOUT_BAD_ARGUMENT;
+  }
+  if (pass->row_count > mask->settings.most_rows) {
+    return DROPOUT_TOO_LARGE;
+  }
+  size_t count = pass->row_count * mask->settings.features;
+  return are_arrays_allowed(pass->input, pass->output, count) ? DROPOUT_OK : DROPOUT_BAD_ARGUMENT;
+}
+
+/**
+ * Draw for each value whether it is kept.
+ *
+ * @param struct dropout_mask *mask
+ *   Receives the answers.
+ * @param const struct dropout_forward_pass *pass
+ *   The generator and the number of rows.
+ *
+ * @return enum dropout_status
+ *   DROPOUT_OK, or DROPOUT_CALLBACK_FAILED for a number outside of [0, 1).
+ */
+static enum dropout_status draw_mask(struct dropout_mask *mask, const struct dropout_forward_pass *pass) {
+  size_t count = pass->row_count * mask->settings.features;
+  for (size_t i = 0; i < count; i++) {
+    double draw = pass->uniform(pass->context);
     if (!num_is_probability_below_one(draw)) {
-      return 1;
+      return DROPOUT_CALLBACK_FAILED;
     }
-    dropout->mask[i] = (draw >= dropout->rate) ? 1 : 0;
+    mask->kept[i] = (draw >= mask->settings.rate) ? 1 : 0;
   }
-  return 0;
+  return DROPOUT_OK;
 }
 
 /**
- * Drop the values that the mask doesn't keep, and scale the others up, so that the expected
- * value of each one stays the same. Both passes need it, because the output is linear in the
- * input.
+ * Write the results of a pass: a kept value times the factor, and 0 for a dropped one.
  *
- * @param const struct dropout *dropout
- *   The dropout, with a mask.
+ * @param const struct dropout_mask *mask
+ *   The mask.
  * @param const double *values
- *   The values, one per feature.
+ *   The values.
  * @param double *results
- *   The place for the results, one per feature.
- *
- * @see https://jmlr.org/papers/v15/srivastava14a.html
- *   Srivastava et al., 2014, section 10.
+ *   Receives the results. It may be the array of the values.
+ * @param size_t count
+ *   How many there are.
  */
-static void scale_kept_values(const struct dropout *dropout, const double *values, double *results) {
-  double scale = 1.0 / (1.0 - dropout->rate);
-  for (int i = 0; i < dropout->features; i++) {
+static void scale_kept_values(const struct dropout_mask *mask, const double *values, double *results, size_t count) {
+  if (mask->settings.rate <= 0.0) {
+    num_copy(values, results, count);
+    return;
+  }
+  double scale = 1.0 / (1.0 - mask->settings.rate);
+  for (size_t i = 0; i < count; i++) {
     double value = values[i];
 
     // Not a product with the mask: 0 times infinity is NaN, and a dropped value is 0.
-    double kept = (dropout->mask[i] != 0) ? value : 0.0;
+    double kept = (mask->kept[i] != 0) ? value : 0.0;
     results[i] = kept * scale;
   }
 }
 
 /** {@inheritdoc} */
-int dropout_forward_training(struct dropout *dropout, const double *input, double *output, dropout_uniform_function uniform, void *state) {
-  if (dropout == NULL) {
-    return 1;
-  }
-  if (dropout->rate == 0.0) {
-    return dropout_forward_evaluation(dropout, input, output);
+enum dropout_status dropout_forward(struct dropout_mask *mask, const struct dropout_forward_pass *pass) {
+  if (mask == NULL) {
+    return DROPOUT_BAD_ARGUMENT;
   }
 
   // Each refusal leaves this behind, so no backward pass can follow the pass before.
-  dropout->latest_pass = LATEST_PASS_MISSING;
-  if (uniform == NULL || !are_arrays_allowed(dropout, input, output)) {
-    return 1;
+  mask->row_count = 0;
+  if (pass == NULL) {
+    return DROPOUT_BAD_ARGUMENT;
   }
-  if (draw_mask(dropout, uniform, state) != 0) {
-    return 1;
+  enum dropout_status status = check_forward_pass(mask, pass);
+  if (status == DROPOUT_OK && mask->settings.rate > 0.0) {
+    status = draw_mask(mask, pass);
   }
-  scale_kept_values(dropout, input, output);
-  dropout->latest_pass = LATEST_PASS_MASKED;
-  return 0;
+  if (status != DROPOUT_OK) {
+    return status;
+  }
+  scale_kept_values(mask, pass->input, pass->output, pass->row_count * mask->settings.features);
+  mask->row_count = pass->row_count;
+  return DROPOUT_OK;
 }
 
 /** {@inheritdoc} */
-int dropout_forward_evaluation(struct dropout *dropout, const double *input, double *output) {
-  if (dropout == NULL) {
-    return 1;
+enum dropout_status dropout_backward(const struct dropout_mask *mask, const struct dropout_backward_pass *pass) {
+  if (mask == NULL || pass == NULL) {
+    return DROPOUT_BAD_ARGUMENT;
   }
-
-  // A refusal leaves this behind, so no backward pass can follow the pass before.
-  dropout->latest_pass = LATEST_PASS_MISSING;
-  if (!are_arrays_allowed(dropout, input, output)) {
-    return 1;
+  if (mask->row_count == 0) {
+    return DROPOUT_NO_FORWARD_PASS;
   }
-  num_copy(input, output, (size_t)dropout->features);
-  dropout->latest_pass = LATEST_PASS_UNCHANGED;
-  return 0;
-}
-
-/** {@inheritdoc} */
-int dropout_backward(const struct dropout *dropout, const double *d_output, double *d_input) {
-  if (dropout == NULL || dropout->latest_pass == LATEST_PASS_MISSING) {
-    return 1;
+  if (pass->row_count != mask->row_count) {
+    return DROPOUT_WRONG_FORM;
   }
-  if (!are_arrays_allowed(dropout, d_output, d_input)) {
-    return 1;
+  size_t count = pass->row_count * mask->settings.features;
+  if (!are_arrays_allowed(pass->d_output, pass->d_input, count)) {
+    return DROPOUT_BAD_ARGUMENT;
   }
-  if (dropout->latest_pass == LATEST_PASS_MASKED) {
-    scale_kept_values(dropout, d_output, d_input);
-  } else {
-    num_copy(d_output, d_input, (size_t)dropout->features);
-  }
-  return 0;
+  scale_kept_values(mask, pass->d_output, pass->d_input, count);
+  return DROPOUT_OK;
 }
