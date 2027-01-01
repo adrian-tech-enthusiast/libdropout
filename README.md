@@ -51,15 +51,15 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | 4.0.0 or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
-| [libprng](https://github.com/adrian-tech-enthusiast/libprng#installation) | 4.0.0 or later | its header has the type of a generator. You link it only when your program uses its generator |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.0.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.0.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
+| [libprng](https://github.com/adrian-tech-enthusiast/libprng#installation) | [4.0.0](https://github.com/adrian-tech-enthusiast/libprng/releases/tag/v4.0.0) or later | its header has the type of a generator. You link it only when your program uses its generator |
 
 The build also needs this one, which is only a header. `.github/build.sh` fetches it. A program that
 uses libdropout doesn't need it:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | 2.0.0 or later | copies the values, and answers small questions about numbers |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.0.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.0.0) or later | copies the values, and answers small questions about numbers |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest), and
 `.github/build.sh` fetches it.
@@ -68,14 +68,14 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libdropout/releases). These commands
-install version 3.2.0:
+install version 4.0.0:
 
 1. Download the library and its two headers:
 
    ```bash
-   VERSION=v3.2.0
-   sudo curl -fL https://github.com/adrian-tech-enthusiast/libdropout/releases/download/$VERSION/libdropout.so.3 -o /usr/local/lib/libdropout.so.3
-   sudo ln -sf libdropout.so.3 /usr/local/lib/libdropout.so
+   VERSION=v4.0.0
+   sudo curl -fL https://github.com/adrian-tech-enthusiast/libdropout/releases/download/$VERSION/libdropout.so.4 -o /usr/local/lib/libdropout.so.4
+   sudo ln -sf libdropout.so.4 /usr/local/lib/libdropout.so
    for header in dropout dropout_status_codes; do
      sudo curl -fL https://raw.githubusercontent.com/adrian-tech-enthusiast/libdropout/$VERSION/include/$header.h -o /usr/local/include/$header.h
    done
