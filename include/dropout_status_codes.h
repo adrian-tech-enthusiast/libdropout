@@ -42,7 +42,7 @@ enum dropout_status {
   DROPOUT_BAD_ARGUMENT = 1,
 
   /**
-   * There is no memory for the mask.
+   * There is not enough memory.
    */
   DROPOUT_NO_MEMORY = 2,
 
