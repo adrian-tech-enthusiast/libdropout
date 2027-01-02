@@ -51,15 +51,15 @@ You need a C compiler, such as `gcc` or `clang`. These libraries come first:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.0.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.0.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
-| [libprng](https://github.com/adrian-tech-enthusiast/libprng#installation) | [4.0.0](https://github.com/adrian-tech-enthusiast/libprng/releases/tag/v4.0.0) or later | its header has the type of a generator. You link it only when your program uses its generator |
+| [liballocator](https://github.com/adrian-tech-enthusiast/liballocator#installation) | [4.3.0](https://github.com/adrian-tech-enthusiast/liballocator/releases/tag/v4.3.0) or later | gives the memory, lets your program replace where it comes from, and tells whether two arrays share memory |
+| [libprng](https://github.com/adrian-tech-enthusiast/libprng#installation) | [4.1.1](https://github.com/adrian-tech-enthusiast/libprng/releases/tag/v4.1.1) or later | its header has the type of a generator. You link it only when your program uses its generator |
 
 The build also needs this one, which is only a header. `.github/build.sh` fetches it. A program that
 uses libdropout doesn't need it:
 
 | Library | Version | What it does here |
 |---|---|---|
-| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.0.0](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.0.0) or later | copies the values, and answers small questions about numbers |
+| [libnum](https://github.com/adrian-tech-enthusiast/libnum#installation) | [2.2.1](https://github.com/adrian-tech-enthusiast/libnum/releases/tag/v2.2.1) or later | copies the values, and answers small questions about numbers |
 
 Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest), and
 `.github/build.sh` fetches it.
@@ -68,12 +68,12 @@ Only the tests need [libtest](https://github.com/adrian-tech-enthusiast/libtest)
 
 The newest version is on the
 [releases page](https://github.com/adrian-tech-enthusiast/libdropout/releases). These commands
-install version 4.0.0:
+install version 4.0.1:
 
 1. Download the library and its two headers:
 
    ```bash
-   VERSION=v4.0.0
+   VERSION=v4.0.1
    sudo curl -fL https://github.com/adrian-tech-enthusiast/libdropout/releases/download/$VERSION/libdropout.so.4 -o /usr/local/lib/libdropout.so.4
    sudo ln -sf libdropout.so.4 /usr/local/lib/libdropout.so
    for header in dropout dropout_status_codes; do
@@ -211,7 +211,7 @@ The structs give each thing its name:
 | `DROPOUT_BAD_ARGUMENT` | a pointer is `NULL`, a count is 0, or the two arrays of a pass share a part of their memory; the result can be the array of the values itself |
 | `DROPOUT_NO_MEMORY` | there is no memory for the mask |
 | `DROPOUT_BAD_RATE` | the rate isn't in `[0, 1)` |
-| `DROPOUT_TOO_LARGE` | the pass has more rows than `most_rows`, or no array can have so many numbers |
+| `DROPOUT_TOO_LARGE` | the pass has more rows than `most_rows`, or no array can have so many numbers, as with a count that went below 0 |
 | `DROPOUT_CALLBACK_FAILED` | your generator gave a number outside of `[0, 1)`, or NaN; it isn't asked again then |
 | `DROPOUT_NO_FORWARD_PASS` | no forward pass was made with this mask, or the latest one was refused |
 | `DROPOUT_WRONG_FORM` | the backward pass has another number of rows than the forward pass |

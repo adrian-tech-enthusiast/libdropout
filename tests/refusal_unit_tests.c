@@ -90,8 +90,10 @@ static const struct creation creations[] = {
   {"a rate of infinity", {1, 2, INFINITY}, DROPOUT_BAD_RATE},
   {"a rate of -infinity", {1, 2, -INFINITY}, DROPOUT_BAD_RATE},
   {"a rate of NaN", {1, 2, NAN}, DROPOUT_BAD_RATE},
-  {"one row more than an array can have", {(SIZE_MAX / sizeof(double)) + 1, 1, 0.5}, DROPOUT_TOO_LARGE},
-  {"one feature more than an array can have", {1, (SIZE_MAX / sizeof(double)) + 1, 0.5}, DROPOUT_TOO_LARGE},
+  {"one row more than an array can have", {((size_t)PTRDIFF_MAX / sizeof(double)) + 1, 1, 0.5}, DROPOUT_TOO_LARGE},
+  {"one feature more than an array can have", {1, ((size_t)PTRDIFF_MAX / sizeof(double)) + 1, 0.5}, DROPOUT_TOO_LARGE},
+  {"rows that went below 0", {(size_t)(3 - 4), 2, 0.5}, DROPOUT_TOO_LARGE},
+  {"features that went below 0", {2, (size_t)(3 - 4), 0.5}, DROPOUT_TOO_LARGE},
   {"sizes whose product wraps around", {(SIZE_MAX / 2) + 1, 2, 0.5}, DROPOUT_TOO_LARGE},
 };
 

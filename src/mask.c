@@ -20,8 +20,8 @@
 
 #include <float.h>
 #include <stddef.h>
-#include <stdint.h>
 #include <allocator.h>
+#include <allocator_size.h>
 #include <num.h>
 #include "../include/dropout.h"
 #include "mask.h"
@@ -31,11 +31,6 @@
  * message.
  */
 _Static_assert(DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024, "libdropout needs the usual double of 64 bits (IEEE 754): its results depend on how that rounds");
-
-/**
- * The most numbers that an array can have.
- */
-#define MOST_VALUES (SIZE_MAX / sizeof(double))
 
 /**
  * Tell whether a mask can have these settings.
@@ -53,9 +48,8 @@ static enum dropout_status check_settings(const struct dropout_settings *setting
   if (!num_is_probability_below_one(settings->rate)) {
     return DROPOUT_BAD_RATE;
   }
-
-  // It divides, because the product could wrap around.
-  return (settings->most_rows <= MOST_VALUES / settings->features) ? DROPOUT_OK : DROPOUT_TOO_LARGE;
+  size_t value_count = allocator_size_multiply(settings->most_rows, settings->features);
+  return allocator_is_possible(value_count, sizeof(double)) ? DROPOUT_OK : DROPOUT_TOO_LARGE;
 }
 
 /**

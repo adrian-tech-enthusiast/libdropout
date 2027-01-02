@@ -42,7 +42,7 @@ enum dropout_status {
   DROPOUT_BAD_ARGUMENT = 1,
 
   /**
-   * There is no memory for the mask.
+   * There is not enough memory.
    */
   DROPOUT_NO_MEMORY = 2,
 
@@ -52,8 +52,8 @@ enum dropout_status {
   DROPOUT_BAD_RATE = 3,
 
   /**
-   * The pass has more rows than the mask has room for, or a size_t can't hold the size of an array
-   * with so many numbers.
+   * The pass has more rows than the mask has room for, or no array can have so many numbers: it has
+   * PTRDIFF_MAX bytes at most. A count that went below 0 is one of these.
    */
   DROPOUT_TOO_LARGE = 4,
 
