@@ -24,22 +24,22 @@
 const char* dropout_status_text(enum dropout_status status) {
   switch (status) {
     case DROPOUT_OK:
-      return "It is done.";
+      return "It worked.";
     case DROPOUT_BAD_ARGUMENT:
-      return "A pointer is NULL, a count is 0, or two arrays share a part of their memory.";
+      return "The call is wrong: a pointer is NULL, a count is 0, or two arrays share memory.";
     case DROPOUT_NO_MEMORY:
-      return "There is no memory for the mask.";
+      return "There is not enough memory.";
     case DROPOUT_BAD_RATE:
       return "The rate isn't at least 0 and less than 1.";
     case DROPOUT_TOO_LARGE:
       return "The pass has more rows than the mask has room for, or an array is too large.";
     case DROPOUT_CALLBACK_FAILED:
-      return "The generator gave a number that isn't in [0, 1).";
+      return "The generator gave a number that isn't 0 or more and less than 1.";
     case DROPOUT_NO_FORWARD_PASS:
       return "There is no forward pass with this mask to follow.";
     case DROPOUT_WRONG_FORM:
       return "The backward pass has another number of rows than the forward pass.";
     default:
-      return "This isn't a status of libdropout.";
+      return "This number is no status of libdropout.";
   }
 }

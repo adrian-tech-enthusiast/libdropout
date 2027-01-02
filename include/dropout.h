@@ -143,7 +143,8 @@ enum dropout_status dropout_mask_create(const struct dropout_settings *settings,
  * Free a mask, and set the pointer of the program to NULL.
  *
  * @param struct dropout_mask **mask
- *   The address of the pointer. NULL is no mistake, and neither is a pointer that is NULL.
+ *   The address of the pointer. NULL is allowed, and so is a pointer that is NULL: nothing happens
+ *   then.
  */
 void dropout_mask_destroy(struct dropout_mask **mask);
 
