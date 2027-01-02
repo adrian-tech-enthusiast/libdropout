@@ -20,7 +20,9 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <allocator_counter.h>
+#include <allocator_counter_failures.h>
 #include <test.h>
 #include <test_numbers.h>
 #include "../include/dropout.h"
@@ -66,11 +68,38 @@ static enum allocator_job_result run_passes(void *context) {
   return (are_taken && is_output_right && is_gradient_right) ? ALLOCATOR_JOB_DONE : ALLOCATOR_JOB_WRONG;
 }
 
+/**
+ * Create the largest masks that can exist. Nobody has the memory for one, so the first request
+ * fails here: the mask is not too large, and there is no memory.
+ *
+ * @return size_t
+ *   How many checks failed.
+ */
+static size_t check_largest_masks(void) {
+  size_t most_values = (size_t)PTRDIFF_MAX / sizeof(double);
+  const struct dropout_settings settings[] = {
+    {.most_rows = most_values, .features = 1, .rate = 0.5},
+    {.most_rows = 1, .features = most_values, .rate = 0.5},
+    {.most_rows = most_values / 5, .features = 5, .rate = 0.5},
+  };
+  struct allocator_counter *counter = allocator_counter_of_program();
+  size_t right_count = 0;
+  for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); i++) {
+    struct dropout_mask *mask = NULL;
+    allocator_counter_fail_once(counter, 1);
+    enum dropout_status status = dropout_mask_create(&settings[i], &mask);
+    allocator_counter_fail_none(counter);
+    right_count += (status == DROPOUT_NO_MEMORY && mask == NULL) ? 1 : 0;
+    dropout_mask_destroy(&mask);
+  }
+  return unit_test_size("dropout_mask_create(): the largest masks that aren't too large", right_count, sizeof(settings) / sizeof(settings[0]));
+}
+
 /** {@inheritdoc} */
 size_t run_allocation_unit_tests(void) {
   struct allocator_counter *counter = allocator_counter_of_program();
   const struct allocator_counter_job counted_job = {.run = run_passes, .request_count = REQUEST_COUNT};
   struct allocator_counter_result result = allocator_counter_fail_both_ways(counter, &counted_job);
   size_t failure_count = unit_test_report("dropout_mask_create() and both passes", result.text, result.is_right);
-  return failure_count;
+  return failure_count + check_largest_masks();
 }

@@ -211,7 +211,7 @@ The structs give each thing its name:
 | `DROPOUT_BAD_ARGUMENT` | a pointer is `NULL`, a count is 0, or the two arrays of a pass share a part of their memory; the result can be the array of the values itself |
 | `DROPOUT_NO_MEMORY` | there is no memory for the mask |
 | `DROPOUT_BAD_RATE` | the rate isn't in `[0, 1)` |
-| `DROPOUT_TOO_LARGE` | the pass has more rows than `most_rows`, or no array can have so many numbers |
+| `DROPOUT_TOO_LARGE` | the pass has more rows than `most_rows`, or no array can have so many numbers, as with a count that went below 0 |
 | `DROPOUT_CALLBACK_FAILED` | your generator gave a number outside of `[0, 1)`, or NaN; it isn't asked again then |
 | `DROPOUT_NO_FORWARD_PASS` | no forward pass was made with this mask, or the latest one was refused |
 | `DROPOUT_WRONG_FORM` | the backward pass has another number of rows than the forward pass |

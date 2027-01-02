@@ -32,7 +32,7 @@ const char* dropout_status_text(enum dropout_status status) {
     case DROPOUT_BAD_RATE:
       return "The rate isn't at least 0 and less than 1.";
     case DROPOUT_TOO_LARGE:
-      return "The pass has more rows than the mask has room for, or an array is too large.";
+      return "A count is too large: the pass has more rows than the mask has room for, or no array can have so many numbers.";
     case DROPOUT_CALLBACK_FAILED:
       return "The generator gave a number that isn't 0 or more and less than 1.";
     case DROPOUT_NO_FORWARD_PASS:
